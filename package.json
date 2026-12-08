@@ -1,0 +1,16 @@
+{
+  "dependencies": {
+    "@codemirror/commands": "^6.11.2",
+    "@codemirror/language": "^6.13.1",
+    "@codemirror/state": "^6.7.6",
+    "@codemirror/view": "^6.44.2",
+    "esbuild": "^0.28.2"
+  },
+  "name": "tauritavern-world-preset-toolkit",
+  "version": "1.0.0",
+  "type": "module",
+  "private": true,
+  "scripts": {
+    "build": "esbuild src/editor.js --bundle --format=esm --minify --legal-comments=none --target=es2022 --outfile=modules/editor.bundle.js"
+  }
+}

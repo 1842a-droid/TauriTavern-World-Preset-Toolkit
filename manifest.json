@@ -1,0 +1,11 @@
+{
+  "display_name": "世界书与预设工具箱",
+  "loading_order": 10,
+  "requires": [],
+  "optional": [],
+  "js": "index.js",
+  "css": "style.css",
+  "author": "1842a-droid",
+  "version": "1.0.0",
+  "homePage": "https://github.com/1842a-droid/TauriTavern-World-Preset-Toolkit"
+}
