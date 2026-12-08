@@ -2,7 +2,6 @@ import { getParentWindow, getSillyTavernContext } from '../core/utils.js';
 import { readGroupData } from '../../../modules/group-data.js';
 import { readLibrarySource, setLibraryFavorite } from '../../../modules/prompt-library.js';
 import { loadTransferSettings, saveTransferSettings } from '../settings/settings-manager.js';
-import { getWorldbookFavoritesSet, setWorldbookEntryFavorite } from './worldbook-common.js';
 
 const FAVORITES_KEY = 'favoriteEntries';
 
@@ -50,7 +49,7 @@ function emitFavoritesChanged(adapterId, containerName) {
 }
 
 function isFavoritesSupported(adapterId) {
-  return adapterId === 'preset' || adapterId === 'worldbook';
+  return adapterId === 'preset';
 }
 
 function getPresetFavoriteList(containerName) {
@@ -96,10 +95,7 @@ async function getFavoriteListForContainer(adapterId, containerName) {
   const container = normalizeKey(containerName);
   if (!adapter || !container) return [];
 
-  if (adapter === 'worldbook') {
-    const set = await getWorldbookFavoritesSet(container);
-    return Array.from(set);
-  }
+  if (adapter !== 'preset') return [];
   return getPresetFavoriteList(container);
 }
 
@@ -120,11 +116,7 @@ async function setFavoriteEntry(adapterId, containerName, identifier, favorite) 
   const id = normalizeKey(identifier);
   if (!adapter || !container || !id) return false;
 
-  if (adapter === 'worldbook') {
-    const ok = await setWorldbookEntryFavorite(container, id, !!favorite);
-    emitFavoritesChanged(adapter, container);
-    return ok;
-  }
+  if (adapter !== 'preset') return false;
 
   return setPresetFavorite(container, id, !!favorite);
 }

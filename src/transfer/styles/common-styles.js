@@ -89,6 +89,7 @@ const CommonStyles = {
     return {
       // Theme colors
       bgColor,
+      opaqueBgColor: rgbToRgba(bgRgb, 1),
       textColor,
       borderColor,
       inputBg: subBg,

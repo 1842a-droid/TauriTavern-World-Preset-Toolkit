@@ -1,7 +1,7 @@
 import { createBackupTools } from './backups.js';
 import { copyLibraryToPreset, libraryPreview, listLibrary, removeLibraryRecord } from './prompt-library.js';
-import { createPresetGroups } from './preset-groups.js?v=1.3.1';
-import { getPresetListView } from './preset-list-host.js?v=1.3.0';
+import { createPresetGroups } from './preset-groups.js?v=1.4.0';
+import { getPresetListView } from './preset-list-host.js?v=1.4.0';
 import { mountDrag } from './drag.js';
 import { button, element, notify, setting, text } from './ui.js';
 
@@ -230,7 +230,7 @@ export function createPresetTools(ctx, settings) {
         }
         return element('div', {},
             element('fieldset', { className: 'wpt-preset-fieldset' }, element('legend', { textContent: '预设优化' }), controls),
-            text('到聊天补全的预设条目列表查看分组。点条目右侧的「⋯」展开操作。'),
+            text('点条目右侧的「⋯」展开操作。双击条目空白处，可以标记分组首尾或移动单条。'),
             makeLibrary());
     }
 

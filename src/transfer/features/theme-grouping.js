@@ -78,7 +78,7 @@ function writeSharedStateRaw(value) {
 function normalizeThemeGroupStateForStorage(raw) {
   const state = raw && typeof raw === 'object' ? raw : {};
 
-  const groups = {};
+  const groups = Object.create(null);
   const rawGroups = state.groups && typeof state.groups === 'object' ? state.groups : {};
   for (const [name, members] of Object.entries(rawGroups)) {
     const groupName = String(name ?? '').trim();
@@ -98,7 +98,7 @@ function normalizeThemeGroupStateForStorage(raw) {
 
   const order = Array.isArray(state.order) ? state.order.map((t) => String(t ?? '').trim()).filter(Boolean) : [];
 
-  const collapsed = {};
+  const collapsed = Object.create(null);
   const rawCollapsed = state.collapsed && typeof state.collapsed === 'object' ? state.collapsed : {};
   for (const [name, value] of Object.entries(rawCollapsed)) {
     const groupName = String(name ?? '').trim();
@@ -209,7 +209,7 @@ function normalizeThemeGroupState(groupState, { maps, aliases }) {
 
   let changed = false;
 
-  const newGroups = {};
+  const newGroups = Object.create(null);
   for (const [groupName, members] of Object.entries(next.groups)) {
     const rawMembers = Array.isArray(members) ? members : [];
     const normalized = [];
@@ -310,6 +310,33 @@ function saveThemeGroupState(state) {
 
   // Keep legacy localStorage for backwards-compatibility.
   safeLocalStorageSet(STORAGE_KEY, JSON.stringify(normalized));
+  document.dispatchEvent(new Event('wpt-theme-groups-changed'));
+}
+
+export function getThemeCatalog(select) {
+  const maps = getThemesOptionMaps(select);
+  const { state, changed } = normalizeThemeGroupState(loadThemeGroupState(), { maps });
+  if (changed) saveThemeGroupState(state);
+  return { state, themes: maps.valueToText };
+}
+
+export function moveThemes(values, target) {
+  const state = loadThemeGroupState();
+  const moved = new Set(values);
+  if (!moved.size || (target && !Object.hasOwn(state.groups, target))) return false;
+  for (const name of Object.keys(state.groups)) state.groups[name] = state.groups[name].filter(value => !moved.has(value));
+  state.order = state.order.filter(token => !token.startsWith('t:') || !moved.has(token.slice(2)));
+  if (target) state.groups[target].push(...moved);
+  else for (const value of moved) state.order.push('t:' + value);
+  saveThemeGroupState(state);
+  return true;
+}
+
+export function setThemeGroupCollapsed(name, collapsed) {
+  const state = loadThemeGroupState();
+  if (!Object.hasOwn(state.groups, name)) return;
+  state.collapsed[name] = collapsed;
+  saveThemeGroupState(state);
 }
 
 // Group management functions
@@ -745,9 +772,7 @@ function showThemeMenu($icon, themeName, currentGroup, selectEl) {
         .text(groupName)
         .on('click', (e) => {
           e.stopPropagation();
-          for (const theme of themesToOperate) {
-            addThemeToGroup(theme, groupName);
-          }
+          moveThemes(themesToOperate, groupName);
           if (shouldUseBatch) {
             clearThemeBatchSelection(selectEl);
           }
@@ -772,9 +797,7 @@ function showThemeMenu($icon, themeName, currentGroup, selectEl) {
       .addClass('pt-menu-item')
       .text('移出分组')
       .on('click', () => {
-        for (const theme of themesToOperate) {
-          removeThemeFromGroup(theme);
-        }
+        moveThemes(themesToOperate, '');
         if (shouldUseBatch) {
           clearThemeBatchSelection(selectEl);
         }
@@ -1253,8 +1276,14 @@ export function destroyThemeGrouping() {
   const $themesSelect = $('#themes');
   if ($themesSelect?.length) {
     uninstallSelect2GroupingHandlers($themesSelect[0]);
-    $themesSelect.off('.theme-drag');
+    $themesSelect.off('.theme-drag').off('.pt-theme-batch');
+    $themesSelect[0].removeEventListener('change', onThemeChangeCapture, true);
+    delete $themesSelect[0].__ptThemeGroupingChangeCaptureBound;
   }
+  unbindDragEvents();
+  resetDragState();
+  $('.pt-theme-context-menu').remove();
+  $('#pt-create-theme-group-btn, #pt-theme-group-filter-btn').remove();
 }
 
 // Drag and drop functionality
@@ -1400,7 +1429,9 @@ function initDragAndDrop(selectEl) {
   }
 
   $select.on('select2:open.theme-drag', () => {
-    setTimeout(() => bindDragEvents(), 100);
+    setTimeout(() => {
+      if (enabled && $select.data('select2')?.isOpen?.()) bindDragEvents();
+    }, 100);
   });
 
   $select.on('select2:close.theme-drag', () => {

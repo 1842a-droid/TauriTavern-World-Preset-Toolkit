@@ -19,7 +19,6 @@ import {
   setRegexBindingFeatureEnabled,
   setRegexScriptGroupingEnabled,
   setWorldbookEntryGroupingEnabled,
-  setWorldbookCommonEnabled,
   setWorldbookGroupingEnabled,
   setThemeGroupingEnabled,
 } from '../features/feature-toggles.js';
@@ -178,10 +177,6 @@ function renderPanel() {
                   <input id="pt-enable-worldbook-entry-grouping" type="checkbox" style="accent-color: ${themeAccentColor};" />
                   <small>世界书条目分组</small>
                 </label>
-                <label class="checkbox_label alignItemsCenter flexGap5" for="pt-enable-worldbook-common">
-                  <input id="pt-enable-worldbook-common" type="checkbox" style="accent-color: ${themeAccentColor};" />
-                  <small>世界书常用</small>
-                </label>
                 <label class="checkbox_label alignItemsCenter flexGap5" for="pt-enable-theme-grouping">
                   <input id="pt-enable-theme-grouping" type="checkbox" style="accent-color: ${themeAccentColor};" />
                   <small>UI主题分组</small>
@@ -238,7 +233,6 @@ function syncUiFromFlags(flags) {
   $('#pt-enable-entry-more-btn').prop('checked', !!flags.entryMoreBtnEnabled);
   $('#pt-enable-worldbook-grouping').prop('checked', !!flags.worldbookGroupingEnabled);
   $('#pt-enable-worldbook-entry-grouping').prop('checked', !!flags.worldbookEntryGroupingEnabled);
-  $('#pt-enable-worldbook-common').prop('checked', !!flags.worldbookCommonEnabled);
   $('#pt-enable-theme-grouping').prop('checked', !!flags.themeGroupingEnabled);
 }
 
@@ -288,13 +282,6 @@ function bindEvents() {
     .off('input.pt')
     .on('input.pt', function () {
       setWorldbookEntryGroupingEnabled($(this).prop('checked'));
-      applyTransferToolFeatureToggles();
-    });
-
-  $('#pt-enable-worldbook-common')
-    .off('input.pt')
-    .on('input.pt', function () {
-      setWorldbookCommonEnabled($(this).prop('checked'));
       applyTransferToolFeatureToggles();
     });
 

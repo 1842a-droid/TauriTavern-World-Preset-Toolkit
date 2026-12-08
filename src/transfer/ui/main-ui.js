@@ -30,13 +30,13 @@ async function createTransferUI({ adapterKey = 'preset' } = {}) {
   const { isMobile, isSmallScreen, isPortrait } = getDeviceInfo();
   ensureViewportCssVars();
 
-  const renderFavoritesButton = (context) => `
+  const renderFavoritesButton = (context) => adapter.id !== 'preset' ? '' : `
         <button type="button" class="pt-favorites-btn" data-pt-fav-context="${context}" title="收藏条目">
             ${favoriteStarIcon()}
         </button>
     `;
 
-  const renderFavoritesPanel = (context) => `
+  const renderFavoritesPanel = (context) => adapter.id !== 'preset' ? '' : `
         <div class="pt-favorites-panel" data-pt-fav-context="${context}" style="display:none;">
             <div class="pt-favorites-header">
                 <div class="pt-favorites-title-group">

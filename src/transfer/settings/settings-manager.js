@@ -23,7 +23,6 @@ function hasNonDefaultPrefs(value) {
     'entryMoreBtnEnabled',
     'worldbookEntryGroupingEnabled',
     'worldbookGroupingEnabled',
-    'worldbookCommonEnabled',
     'regexScriptGroupingEnabled',
     'presetAutoMigrateOnImportEnabled',
   ];
@@ -41,7 +40,7 @@ function getDefaultSettings() {
     entryMoreBtnEnabled: true,
     worldbookEntryGroupingEnabled: true,
     worldbookGroupingEnabled: true,
-    worldbookCommonEnabled: false,
+    themeGroupingEnabled: true,
     regexScriptGroupingEnabled: true,
     // Preset stitches automation
     presetAutoMigrateOnImportEnabled: true,
@@ -49,8 +48,6 @@ function getDefaultSettings() {
     presetStitchSnapshotEnabled: true,
     presetStitchStateByBase: {},
     favoriteEntries: { preset: {}, worldbook: {} },
-    worldbookCommonAutoGlobalBooks: [],
-    worldbookCharacterWorldCache: { version: 1, byAvatar: {} },
   };
 }
 

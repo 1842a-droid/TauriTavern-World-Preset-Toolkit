@@ -31,8 +31,6 @@ import * as ImportExport from './features/import-export.js';
 import * as PresetStitchAutomation from './features/preset-stitch-automation.js';
 import * as RegexBinding from './features/regex-binding.js';
 import * as SnapshotUtils from './features/snapshot-utils.js';
-import * as WorldbookCommon from './features/worldbook-common.js';
-import * as WorldbookCommonIntegration from './features/worldbook-common-integration.js';
 import { initExportSanitizer } from './features/export-sanitizer.js';
 import { applyTransferToolFeatureToggles } from './features/feature-toggles.js';
 
@@ -49,8 +47,6 @@ import * as QuickPreview from './ui/quick-preview.js';
 import * as RegexUI from './ui/regex-ui.js';
 import * as StylesApplication from './ui/styles-application.js';
 import { initTransferToolsSettingsPanel } from './ui/transfer-tools-settings.js';
-import * as WorldbookCommonPanel from './ui/worldbook-common-panel.js';
-import * as WorldbookCommonEventButton from './ui/worldbook-common-event-button.js';
 
 // 操作模块
 import * as CopyMove from './operations/copy-move.js';
@@ -79,6 +75,7 @@ import * as BatchModifications from './batch/batch-modifications.js';
 
 import { mountGlobalStyles } from './core/extensions-menu.js';
 import { mountGroupTransfer } from '../../modules/group-transfer-ui.js';
+export { mountThemeLibrary } from './ui/theme-library.js';
 import { exposeModuleMembersToWindow, registerPresetTransferNamespace } from './core/window-expose.js';
 
 // 暴露统一命名空间，方便调试
@@ -98,8 +95,6 @@ registerPresetTransferNamespace({
   PresetStitchAutomation,
   SnapshotUtils,
   GlobalListener,
-  WorldbookCommon,
-  WorldbookCommonIntegration,
   AIAssistant,
   EntryBeautify,
   EntryBeautifyModal,
@@ -128,8 +123,6 @@ registerPresetTransferNamespace({
   SettingsApplication,
   EnhancedFeatures,
   BatchModifications,
-  WorldbookCommonPanel,
-  WorldbookCommonEventButton,
 });
 
 // 兼容旧脚本里直接调用的全局函数名（不覆盖 SillyTavern 自带的同名函数）
@@ -147,8 +140,6 @@ exposeModuleMembersToWindow([
   PresetStitchAutomation,
   SnapshotUtils,
   GlobalListener,
-  WorldbookCommon,
-  WorldbookCommonIntegration,
   AIAssistant,
   MainUI,
   RegexUI,
@@ -174,8 +165,6 @@ exposeModuleMembersToWindow([
   SettingsApplication,
   EnhancedFeatures,
   BatchModifications,
-  WorldbookCommonPanel,
-  WorldbookCommonEventButton,
 ]);
 
 let initialized = false;

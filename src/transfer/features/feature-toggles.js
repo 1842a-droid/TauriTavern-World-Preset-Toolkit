@@ -14,7 +14,6 @@ import * as RegexScriptGroupingUI from '../ui/regex-script-grouping-ui.js';
 import * as WorldbookEntryGroupingUI from '../ui/worldbook-entry-grouping-ui.js';
 import { unhookPresetSaveToProtectExtensions } from './entry-states.js';
 import * as WorldbookGrouping from './worldbook-grouping.js';
-import { setWorldbookCommonFeatureActive } from './worldbook-common-integration.js';
 import * as ThemeGrouping from './theme-grouping.js';
 
 function getCurrentPresetName() {
@@ -32,7 +31,6 @@ export function getTransferToolFeatureFlags() {
     entryMoreBtnEnabled: settings.entryMoreBtnEnabled !== false,
     worldbookEntryGroupingEnabled: !!settings.worldbookEntryGroupingEnabled,
     worldbookGroupingEnabled: !!settings.worldbookGroupingEnabled,
-    worldbookCommonEnabled: !!settings.worldbookCommonEnabled,
     regexScriptGroupingEnabled: !!settings.regexScriptGroupingEnabled,
     regexBindingEnabled: getRegexBindingEnabled() !== false,
     themeGroupingEnabled: !!settings.themeGroupingEnabled,
@@ -60,12 +58,6 @@ export function setWorldbookEntryGroupingEnabled(enabled) {
 export function setWorldbookGroupingEnabled(enabled) {
   const settings = loadTransferSettings();
   settings.worldbookGroupingEnabled = !!enabled;
-  saveTransferSettings(settings);
-}
-
-export function setWorldbookCommonEnabled(enabled) {
-  const settings = loadTransferSettings();
-  settings.worldbookCommonEnabled = !!enabled;
   saveTransferSettings(settings);
 }
 
@@ -142,9 +134,6 @@ export function applyTransferToolFeatureToggles() {
   } else {
     WorldbookGrouping.destroyWorldbookGrouping?.();
   }
-
-  // Worldbook common favorites (World Info entry header + panel)
-  void setWorldbookCommonFeatureActive(!!flags.worldbookCommonEnabled);
 
   // Theme grouping (UI themes dropdown)
   if (flags.themeGroupingEnabled) {

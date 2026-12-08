@@ -342,13 +342,13 @@ function showInputDialog(title, defaultValue, callback) {
   ensureViewportCssVars();
 
   const dialog = $(`
-    <div class="entry-grouping-input-dialog" style="
+    <div class="entry-grouping-input-dialog pt-world-range-dialog" style="
       position: fixed; top: 0; left: 0; width: 100vw; height: 100vh; height: 100dvh; height: calc(var(--pt-vh, 1vh) * 100);
       background: rgba(0,0,0,0.5); z-index: 10005;
       display: flex; align-items: center; justify-content: center;
       padding-top: env(safe-area-inset-top); padding-bottom: env(safe-area-inset-bottom);">
       <div style="
-        background: ${vars.bgColor}; padding: 20px; border-radius: 12px;
+        background: ${vars.opaqueBgColor}; color: ${vars.textColor}; padding: 20px; border-radius: 12px;
         min-width: 300px; box-shadow: 0 4px 20px rgba(0,0,0,0.3);">
         <div style="font-weight: 600; margin-bottom: 12px; white-space: nowrap;">${title}</div>
         <input type="text" class="dialog-input" value="${String(defaultValue ?? '')}" style="
@@ -397,9 +397,9 @@ function showGroupingMenu($item, x, y) {
   const hasMarks = tempMarks.start !== null || tempMarks.end !== null;
 
   const menu = $(`
-    <div class="entry-grouping-menu" style="
+    <div class="entry-grouping-menu pt-world-range-menu" style="
       position: fixed; left: ${x}px; top: ${y}px;
-      background: ${vars.bgColor}; border: 1px solid ${vars.borderColor};
+      background: ${vars.opaqueBgColor}; color: ${vars.textColor}; border: 1px solid ${vars.borderColor};
       border-radius: 8px; box-shadow: 0 4px 12px rgba(0,0,0,0.15);
       z-index: 10004; padding: 4px; min-width: 140px;">
       <div class="menu-item set-start" style="padding: 8px 12px; cursor: pointer; border-radius: 4px; font-size: 14px;">设为分组开始</div>

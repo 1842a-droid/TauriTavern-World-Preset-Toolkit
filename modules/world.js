@@ -10,6 +10,7 @@ const fields = [
     ['triggers', '筛选生成触发器', 'select[name="triggers"]', '.flex4, .flex5'],
     ['probability', '触发概率', 'input[name="probability"]', '.probabilityContainer, .world_entry_form_control'],
     ['depth', '扫描深度', '[name="scanDepth"]'],
+    ['entryDepth', '条目顶部的插入深度', 'input[name="depth"]', '.world_entry_form_control'],
     ['case', '区分大小写', '[name="caseSensitive"]'],
     ['words', '完整单词', '[name="matchWholeWords"]'],
     ['scoring', '分组评分', '[name="useGroupScoring"]'],
@@ -66,6 +67,10 @@ export function createWorldTools(settings) {
         }
         list.classList.toggle('wpt-world-line', settings.worldDrag === 'line' && customOrder());
         styleSortable(list, customOrder() ? settings.worldDrag : 'off', settings.worldClone, settings.worldAppend);
+        for (const field of list.querySelectorAll('input[name="depth"]:is([placeholder=""], :not([placeholder]))')) {
+            // The host uses depth 4 when an imported entry omits the field. Keep the stored value intact.
+            if (!field.placeholder) field.placeholder = '4';
+        }
 
         const mask = settings.slimWorld ? fields.filter(([id]) => settings[`worldHide_${id}`]) : [];
         const signature = mask.map(([id]) => id).join(',');

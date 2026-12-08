@@ -1,5 +1,5 @@
-import { applyWorldLayoutDefaults, createWorldTools, worldDefaults } from './modules/world.js?v=1.3.0';
-import { createPresetTools, presetDefaults } from './modules/presets.js?v=1.3.1';
+import { applyWorldLayoutDefaults, createWorldTools, worldDefaults } from './modules/world.js?v=1.4.0';
+import { createPresetTools, presetDefaults } from './modules/presets.js?v=1.4.0';
 import { button, element } from './modules/ui.js';
 
 const key = 'worldPresetToolkit';
@@ -9,9 +9,9 @@ let transferModule;
 
 function getTransfer() {
     if (!transferModule) {
-        const link = element('link', { rel: 'stylesheet', href: new URL('./modules/transfer.bundle.css?v=1.3.0', import.meta.url).href });
+        const link = element('link', { rel: 'stylesheet', href: new URL('./modules/transfer.bundle.css?v=1.4.0', import.meta.url).href });
         document.head.append(link);
-        transferModule = import('./modules/transfer.bundle.js?v=1.3.0').catch(error => {
+        transferModule = import('./modules/transfer.bundle.js?v=1.4.0').catch(error => {
             link.remove();
             transferModule = null;
             throw error;
@@ -47,6 +47,7 @@ function start() {
     const panel = element('div', { className: 'wpt-panel' });
     const transferSettings = element('div', { className: 'wpt-transfer-settings' });
     let transferTab;
+    const themePanel = element('div');
 
     const pages = [
         ['世界书', () => world.render(save)],
@@ -57,6 +58,7 @@ function start() {
                 button('预设转移', async () => (await getTransfer()).openTransfer('preset')),
                 button('世界书转移', async () => (await getTransfer()).openTransfer('worldbook'))),
             transferSettings))],
+        ['美化', () => themePanel],
     ];
     let selected = 0;
     const pageNodes = pages.map(([name], index) => element('section', { ariaLabel: name, hidden: index > 0 }));
@@ -73,6 +75,9 @@ function start() {
             pageNodes[position].hidden = position !== index;
         }
         if (pages[index][0] === '转移') void loadTransferSettings();
+        if (pages[index][0] === '美化') void getTransfer().then(module => module.mountThemeLibrary(themePanel)).catch(error => {
+            themePanel.textContent = error.message;
+        });
     }
 
     function mountMenu() {
@@ -91,6 +96,17 @@ function start() {
             (await getTransfer()).initializeTransfer(transferSettings);
         } catch (error) {
             console.error('[世界书与预设工具箱] 预设转移初始化失败', error);
+        }
+    }
+
+    async function removeLegacyWorldbookShortcut() {
+        const api = globalThis.quickReplyApi;
+        if (!api?.listSets || !api.getQrByLabel || !api.deleteQuickReply) return;
+        for (const name of await api.listSets()) {
+            // Only remove the shortcut created by the retired integration.
+            let reply;
+            try { reply = await api.getQrByLabel(name, '世界书常用'); } catch { continue; }
+            if (reply?.message?.trim() === '/pt-wb-common') await api.deleteQuickReply(name, '世界书常用');
         }
     }
 
@@ -133,6 +149,7 @@ function start() {
         const event = ctx.eventTypes?.[type];
         if (event) ctx.eventSource.on(event, () => {
             schedule();
+            if (type === 'APP_READY') void removeLegacyWorldbookShortcut().catch(error => console.warn('[世界书与预设工具箱] 旧快捷回复清理失败', error));
             if (type === 'APP_READY' && ctx.getPresetManager?.('openai')) {
                 if (!transferTab) {
                     transferTab = pages[3][1]();

@@ -38,6 +38,8 @@ export function createPresetGroups(ctx, settings, getPM, openLibrary) {
     let foreign = false;
     let openActions;
     let rangeStart;
+    let rangeMenu;
+    let previousTap;
     const pendingFolds = new Map();
     const foldTimers = new Map();
     const searchFolds = new Set();
@@ -205,6 +207,7 @@ export function createPresetGroups(ctx, settings, getPM, openLibrary) {
         }
         if (!settings.promptTools || !presetName || foreign) {
             closeActions();
+            if (rangeMenu) closeRangeMenu();
             host.querySelector('.wpt-prompt-toolbar')?.remove();
             host.querySelectorAll('.wpt-stale-group-header').forEach(node => node.classList.remove('wpt-stale-group-header'));
             for (const group of state.rows.values()) group.element.remove();
@@ -230,6 +233,7 @@ export function createPresetGroups(ctx, settings, getPM, openLibrary) {
         }
         if (lastPreset !== presetName) {
             closeActions();
+            closeRangeMenu();
             rangeStart = null;
             searchFolds.clear();
             query = '';
@@ -445,28 +449,15 @@ export function createPresetGroups(ctx, settings, getPM, openLibrary) {
         const trash = iconButton('trash-can', '删除条目', wrap(() => removeEntry(id)));
         trash.classList.add('wpt-destructive-icon');
         const copy = iconButton('copy', '复制条目', wrap(() => copyEntry(id)));
-        const move = iconButton('folder-open', '移动到分组', wrap(() => manageGroups(id)));
         const editProxy = nativeEdit ? iconButton('pencil', '编辑条目', wrap(() => nativeEdit.click())) : null;
-        const start = iconButton('flag', '设为分组开始', wrap(() => {
-            rangeStart = { id, name: lastPreset, character: getPM()?.activeCharacter?.id };
-            refresh();
-            notify('已标记起点，在末条的「⋯」里点「设为分组结束」。');
-        }));
-        const end = iconButton('flag-checkered', '设为分组结束', wrap(() => finishRange(id)));
-        start.classList.add('wpt-range-button');
-        end.classList.add('wpt-range-button');
-        start.append('分组开始');
-        end.append('分组结束');
-        const actions = element('span', { className: 'wpt-row-actions', hidden: true }, star, add, trash, copy, move, ...(editProxy ? [editProxy] : []), start, end);
-        return { actions, star, trash, start, end, editProxy };
+        const actions = element('span', { className: 'wpt-row-actions', hidden: true }, star, add, trash, copy, ...(editProxy ? [editProxy] : []));
+        return { actions, star, trash, editProxy };
     }
 
     function syncMenu(state, id) {
         const pm = getPM();
         const prompt = pm?.getPromptById(id);
         state.trash.hidden = !prompt || !(pm.isPromptDeletionAllowed?.(prompt) ?? (!prompt.system_prompt && !prompt.marker));
-        state.end.disabled = !rangeStart || rangeStart.character !== pm?.activeCharacter?.id;
-        state.start.setAttribute('aria-pressed', String(!state.end.disabled && rangeStart?.id === id));
         state.star.classList.toggle('wpt-starred', state.isFavorite);
         setIconLabel(state.star, 'star', state.isFavorite ? '取消收藏' : '收藏');
         if (state.editProxy) state.editProxy.hidden = !settings.promptEditInMenu;
@@ -474,8 +465,7 @@ export function createPresetGroups(ctx, settings, getPM, openLibrary) {
 
     function setActionsOpen(state, show) {
         state.actions.hidden = !show;
-        state.more.hidden = false;
-        setIconLabel(state.more, show ? 'xmark' : 'ellipsis', show ? '收起操作' : '更多操作');
+        state.more.hidden = show;
         state.more.setAttribute('aria-expanded', String(show));
         state.controls.closest('li')?.classList.toggle('wpt-actions-open', show);
         if (show) state.favorite.hidden = true;
@@ -490,10 +480,60 @@ export function createPresetGroups(ctx, settings, getPM, openLibrary) {
         if (restoreFocus && old.more.isConnected) old.more.focus({ preventScroll: true });
     }
 
+    function closeRangeMenu() {
+        rangeMenu?.remove();
+        rangeMenu = null;
+        previousTap = null;
+    }
+
+    function showRangeMenu(row, x, y) {
+        closeActions();
+        closeRangeMenu();
+        const id = orderId(row);
+        const name = lastPreset;
+        const character = getPM()?.activeCharacter?.id;
+        const action = (label, fn) => button(label, () => {
+            closeRangeMenu();
+            if (!row.isConnected || name !== getManager()?.getSelectedPresetName() || character !== getPM()?.activeCharacter?.id) return;
+            return fn();
+        });
+        const start = action('设为分组开始', () => {
+            rangeStart = { id, name, character };
+            notify('已标记起点，请双击末条的空白处选择「设为分组结束」。');
+        });
+        const end = action('设为分组结束', () => finishRange(id));
+        end.disabled = !rangeStart || name !== rangeStart.name || character !== rangeStart.character;
+        rangeMenu = element('div', { className: 'wpt-range-menu', role: 'group', ariaLabel: '条目分组' }, start, end,
+            action('移动到分组', () => manageGroups(id)));
+        if (rangeStart) rangeMenu.append(action('清除标记', () => { rangeStart = null; }));
+        (row.closest('dialog[open]') ?? document.body).append(rangeMenu);
+        const rect = rangeMenu.getBoundingClientRect();
+        rangeMenu.style.left = Math.max(4, Math.min(x, innerWidth - rect.width - 4)) + 'px';
+        rangeMenu.style.top = Math.max(4, Math.min(y, innerHeight - rect.height - 4)) + 'px';
+        start.focus({ preventScroll: true });
+    }
+
+    // Count completed clicks so scrolling and drag releases do not select range endpoints.
+    document.addEventListener('click', event => {
+        if (rangeMenu?.contains(event.target)) return;
+        if (rangeMenu) closeRangeMenu();
+        const row = event.target.closest?.('#completion_prompt_manager_list.wpt-group-view > li[data-pm-identifier]');
+        if (!row || event.target.closest('button, input, select, a, .drag-handle, .prompt_manager_prompt_controls, .completion_prompt_manager_prompt_name > *, .prompt_manager_prompt_tokens, [role="button"]')) {
+            previousTap = null;
+            return;
+        }
+        const now = performance.now();
+        if (previousTap?.row === row && now - previousTap.time < 450
+            && Math.hypot(event.clientX - previousTap.x, event.clientY - previousTap.y) < 24) {
+            event.preventDefault();
+            showRangeMenu(row, event.clientX, event.clientY);
+        } else previousTap = { row, time: now, x: event.clientX, y: event.clientY };
+    }, true);
     document.addEventListener('click', event => {
         if (openActions && !openActions.controls.contains(event.target)) closeActions();
     }, true);
     document.addEventListener('keydown', event => {
+        if (rangeMenu && event.key === 'Escape') closeRangeMenu();
         if (openActions && event.key === 'Escape') {
             event.stopPropagation();
             closeActions(true);
