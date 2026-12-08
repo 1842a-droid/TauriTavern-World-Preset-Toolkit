@@ -4,11 +4,25 @@ import { button, element } from './modules/ui.js';
 
 const key = 'worldPresetToolkit';
 const title = '世界书与预设工具箱';
-const menuId = 'wpt-menu';
+const drawerId = 'wpt-settings-drawer';
+let transferModule;
+
+function getTransfer() {
+    if (!transferModule) {
+        const link = element('link', { rel: 'stylesheet', href: new URL('./modules/transfer.bundle.css', import.meta.url).href });
+        document.head.append(link);
+        transferModule = import('./modules/transfer.bundle.js').catch(error => {
+            link.remove();
+            transferModule = null;
+            throw error;
+        });
+    }
+    return transferModule;
+}
 
 function start() {
     const ctx = globalThis.SillyTavern?.getContext?.();
-    if (!ctx?.extensionSettings || !document.body || document.getElementById('wpt-dialog')) return false;
+    if (!ctx?.extensionSettings || !document.body) return false;
 
     const settings = ctx.extensionSettings[key] = {
         ...worldDefaults,
@@ -22,55 +36,55 @@ function start() {
         update();
     };
 
-    const heading = element('h2', { id: 'wpt-title', textContent: title });
     const tabs = element('nav', { className: 'wpt-tabs', ariaLabel: '工具分类' });
     const panel = element('div', { className: 'wpt-panel' });
-    const dialog = element('dialog', { id: 'wpt-dialog' },
-        element('header', { className: 'wpt-heading' }, heading, button('关闭', () => dialog.close())),
-        tabs, panel);
-    dialog.setAttribute('aria-labelledby', heading.id);
-    document.body.append(dialog);
+    const transferSettings = element('div', { className: 'wpt-transfer-settings' });
+    let transferTab;
 
     const pages = [
         ['世界书', () => world.render(save)],
         ['预设', () => preset.render(save)],
         ['备份', () => preset.renderBackups(save)],
+        ['转移', () => (transferTab ??= element('div', {},
+            element('div', { className: 'wpt-controls' },
+                button('预设转移', async () => (await getTransfer()).openTransfer('preset')),
+                button('世界书转移', async () => (await getTransfer()).openTransfer('worldbook'))),
+            transferSettings))],
     ];
     let selected = 0;
+    const pageNodes = pages.map(([name], index) => element('section', { ariaLabel: name, hidden: index > 0 }));
+    panel.append(...pageNodes);
     for (const [index, [name]] of pages.entries()) {
         tabs.append(button(name, () => showPage(index)));
     }
 
     function showPage(index) {
         selected = index;
+        if (!pageNodes[index].firstElementChild) pageNodes[index].append(pages[index][1]());
         for (const [position, tab] of Array.from(tabs.children).entries()) {
             tab.setAttribute('aria-pressed', String(position === index));
+            pageNodes[position].hidden = position !== index;
         }
-        panel.replaceChildren(pages[index][1]());
-        panel.scrollTop = 0;
-    }
-
-    function open() {
-        if (dialog.open) return;
-        showPage(selected);
-        dialog.showModal();
+        if (pages[index][0] === '转移') void loadTransferSettings();
     }
 
     function mountMenu() {
-        const menu = document.getElementById('extensionsMenu');
-        if (!menu || document.getElementById(menuId)) return;
-        const icon = element('span', { className: 'fa-solid fa-book-open extensionsMenuExtensionButton' });
-        icon.setAttribute('aria-hidden', 'true');
-        const item = element('div', { className: 'list-group-item flex-container flexGap5 interactable', tabIndex: 0 },
-            icon, element('span', { textContent: title }));
-        item.setAttribute('role', 'button');
-        item.addEventListener('click', open);
-        item.addEventListener('keydown', event => {
-            if (event.key !== 'Enter' && event.key !== ' ') return;
-            event.preventDefault();
-            item.click();
-        });
-        menu.append(element('div', { id: menuId, className: 'extension_container' }, item));
+        const host = document.getElementById('extensions_settings2') ?? document.getElementById('extensions_settings');
+        if (!host || document.getElementById(drawerId)) return;
+        const toggle = element('div', { className: 'inline-drawer-toggle inline-drawer-header interactable', tabIndex: 0 },
+            element('b', { textContent: title }), element('span', { className: 'inline-drawer-icon fa-solid fa-circle-chevron-down down' }));
+        toggle.setAttribute('role', 'button');
+        toggle.addEventListener('click', () => showPage(selected));
+        const content = element('div', { className: 'inline-drawer-content' }, tabs, panel);
+        host.append(element('div', { className: 'inline-drawer', id: drawerId }, toggle, content));
+    }
+
+    async function loadTransferSettings() {
+        try {
+            (await getTransfer()).initializeTransfer(transferSettings);
+        } catch (error) {
+            console.error('[世界书与预设工具箱] 预设转移初始化失败', error);
+        }
     }
 
     function update() {
@@ -89,7 +103,7 @@ function start() {
     }
 
     new MutationObserver(records => {
-        if (!document.getElementById(menuId) || records.some(record => {
+        if (!document.getElementById(drawerId) || records.some(record => {
             const target = record.target;
             return target instanceof Element && target.closest('#completion_prompt_manager, #openai_settings, #world_popup_entries_list');
         })) schedule();
@@ -97,7 +111,16 @@ function start() {
 
     for (const type of ['APP_READY', 'SETTINGS_LOADED', 'OAI_PRESET_CHANGED_AFTER', 'CHAT_CHANGED']) {
         const event = ctx.eventTypes?.[type];
-        if (event) ctx.eventSource.on(event, schedule);
+        if (event) ctx.eventSource.on(event, () => {
+            schedule();
+            if (type === 'APP_READY' && ctx.getPresetManager?.('openai')) {
+                if (!transferTab) {
+                    transferTab = pages[3][1]();
+                    pageNodes[3].append(transferTab);
+                }
+                void loadTransferSettings();
+            }
+        });
     }
     update();
     return true;

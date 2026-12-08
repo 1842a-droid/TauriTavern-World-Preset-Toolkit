@@ -7,10 +7,12 @@
     "esbuild": "^0.28.2"
   },
   "name": "tauritavern-world-preset-toolkit",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "type": "module",
   "private": true,
   "scripts": {
-    "build": "esbuild src/editor.js --bundle --format=esm --minify --legal-comments=none --target=es2022 --outfile=modules/editor.bundle.js"
+    "build": "npm run build:editor && npm run build:transfer",
+    "build:transfer": "esbuild src/transfer/index.js --bundle --format=esm --minify --legal-comments=none --target=es2022 --external:/scripts/* --external:/script.js --outfile=modules/transfer.bundle.js",
+    "build:editor": "esbuild src/editor.js --bundle --format=esm --minify --legal-comments=none --target=es2022 --outfile=modules/editor.bundle.js"
   }
 }

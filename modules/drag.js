@@ -1,6 +1,6 @@
 let activeDrag = null;
 
-export function mountDrag(list, rowSelector, preferences, canDrag = () => true) {
+export function mountDrag(list, rowSelector, preferences, canDrag = () => true, options = {}) {
     list.addEventListener('pointerdown', event => {
         const settings = preferences();
         if (settings.mode !== 'line' || !canDrag() || activeDrag || !event.isPrimary || event.button !== 0) return;
@@ -8,14 +8,15 @@ export function mountDrag(list, rowSelector, preferences, canDrag = () => true) 
         const handle = event.target.closest('.drag-handle');
         if (!row || row.parentElement !== list) return;
         if (!handle && (settings.handleOnly || (event.pointerType === 'touch' && !settings.wholeRow))) return;
-        if (!handle && event.target.closest('button, input, textarea, select, a, [contenteditable], [role="button"]')) return;
+        if (!handle && event.target.closest('button, input, textarea, select, a, summary, [contenteditable], [role="button"], .prompt_manager_prompt_controls')) return;
 
         const $list = globalThis.jQuery?.(list);
         const sortable = $list?.sortable?.('instance');
         if (!sortable || sortable.options.disabled) return;
         const callbacks = sortable.options;
         const source = event.pointerId;
-        const rows = Array.from(list.children).filter(item => item.matches(rowSelector) && item.getClientRects().length);
+        const rows = Array.from(list.children).filter(item => item.matches(rowSelector) && item.getClientRects().length
+            && (options.acceptRow?.(item, row) ?? true));
         if (rows.length < 2) return;
         const firstY = event.clientY;
         const listViewport = scrollableAncestor(list);
@@ -34,7 +35,8 @@ export function mountDrag(list, rowSelector, preferences, canDrag = () => true) 
         let y = firstY;
         let next = null;
         let previous = null;
-        const hold = event.pointerType === 'touch' && !handle ? setTimeout(begin, 300) : 0;
+        const touchDrag = event.pointerType === 'touch';
+        const hold = touchDrag ? setTimeout(begin, 300) : 0;
         activeDrag = list;
 
         function begin() {
@@ -115,7 +117,10 @@ export function mountDrag(list, rowSelector, preferences, canDrag = () => true) 
             else previous.after(row);
             if (row.nextElementSibling === old) return;
             const callback = callbacks.update ?? callbacks.stop;
-            Promise.resolve().then(() => callback?.call(list, up, { item: globalThis.jQuery(row) })).catch(error => {
+            Promise.resolve().then(() => {
+                if (options.commit?.(rows, row, next, previous)) return;
+                return callback?.call(list, up, { item: globalThis.jQuery(row) });
+            }).catch(error => {
                 console.error('[世界书与预设工具箱] 拖拽保存失败', error);
                 globalThis.toastr?.error?.('条目排序保存失败，请重新打开列表');
             });
@@ -123,6 +128,14 @@ export function mountDrag(list, rowSelector, preferences, canDrag = () => true) 
         document.addEventListener('pointercancel', cancel => {
             if (cancel.pointerId === source) end();
         }, capture);
+        if (touchDrag) {
+            document.addEventListener('touchmove', move => {
+                if (started && move.cancelable) move.preventDefault();
+            }, { ...capture, passive: false });
+            document.addEventListener('contextmenu', menu => {
+                if (row.contains(menu.target)) menu.preventDefault();
+            }, capture);
+        }
         window.addEventListener('blur', end, capture);
         document.addEventListener('keydown', key => {
             if (key.key === 'Escape') end();

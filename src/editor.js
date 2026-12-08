@@ -48,7 +48,8 @@ export function enhance(textarea) {
     }
 
     function switchEditor() {
-        const usable = !textarea.disabled && !textarea.readOnly;
+        const nativeEditor = textarea.parentElement?.querySelector('.tt-codemirror-editor');
+        const usable = !nativeEditor && !textarea.disabled && !textarea.readOnly;
         textarea.classList.toggle('wpt-hidden', on && usable);
         holder.hidden = !on || !usable;
         switcher.hidden = !usable;
@@ -65,6 +66,7 @@ export function enhance(textarea) {
     const observer = new MutationObserver(switchEditor);
     observer.observe(popup, { attributes: true, attributeFilter: ['class'] });
     observer.observe(textarea, { attributes: true, attributeFilter: ['disabled', 'readonly'] });
+    observer.observe(textarea.parentElement, { childList: true });
     const save = popup.querySelector(marker);
     if (save) observer.observe(save, { attributes: true, attributeFilter: ['data-pm-prompt'] });
     switchEditor();
