@@ -1,5 +1,6 @@
 import { createBackupTools, storage } from './backups.js';
 import { createPresetGroups } from './preset-groups.js';
+import { getPresetListView } from './preset-list-host.js';
 import { mountDrag } from './drag.js';
 import { button, element, notify, setting, text } from './ui.js';
 
@@ -37,13 +38,19 @@ export function createPresetTools(ctx, settings) {
     const isCurrent = name => Boolean(name) && name === presetName();
     const promptManager = () => openai?.promptManager;
 
-    const groups = createPresetGroups(ctx, settings, promptManager);
+    const groups = createPresetGroups(ctx, settings, promptManager, openLibrary);
 
-    function refreshList() {
-        const list = document.getElementById(listId);
-        if (!list) return;
-        list.classList.toggle('wpt-prompt-scroll', settings.promptScroll);
-        groups.render(list);
+    async function openLibrary() {
+        const content = makeLibrary(true);
+        if (ctx.callGenericPopup && ctx.POPUP_TYPE) {
+            await ctx.callGenericPopup(content, ctx.POPUP_TYPE.TEXT, '', { okButton: '关闭', cancelButton: false, wide: true });
+            return;
+        }
+        const view = element('dialog', { className: 'wpt-library-popup' }, content);
+        view.append(button('关闭', () => view.close()));
+        document.body.append(view);
+        view.addEventListener('close', () => view.remove(), { once: true });
+        view.showModal();
     }
 
     function collapse() {
@@ -76,25 +83,28 @@ export function createPresetTools(ctx, settings) {
         backup.update();
         installAdjacentPresetSelection();
         collapse();
-        const list = document.getElementById(listId);
-        if (list && !attached.has(list)) {
+        const { list, foreign } = getPresetListView(promptManager(), ctx);
+        if (list && !foreign && !attached.has(list)) {
             attached.add(list);
             mountDrag(list, rowSelector, () => ({
                 mode: settings.promptDrag ? 'line' : 'off', wholeRow: settings.promptWholeRow,
-            }), () => !list.classList.contains('wpt-group-filtered'), {
+            }), () => !list.classList.contains('wpt-group-filtered') && !list.classList.contains('wpt-duplicate-list') && !list.closest('.bai-bai-preset-vue-list-host'), {
                 acceptRow: groups.acceptRow,
                 commit: groups.commitDrag,
             });
         }
-        list?.classList.toggle('wpt-line-drag', settings.promptDrag);
-        refreshList();
+        if (list) {
+            list.classList.toggle('wpt-line-drag', settings.promptDrag && !foreign);
+            list.classList.toggle('wpt-prompt-scroll', settings.promptScroll && !foreign);
+            groups.render(list, foreign);
+        }
         syncEditor();
     }
 
     document.addEventListener('click', event => {
         const toggle = event.target.closest?.(`#${listId} .prompt-manager-toggle-action`);
         const pm = promptManager();
-        if (!toggle || !settings.promptQuickToggle || !pm?.activeCharacter) return;
+        if (!toggle || !settings.promptQuickToggle || !pm?.activeCharacter || toggle.closest('.bai-bai-preset-vue-list-host')) return;
         const row = toggle.closest('[data-pm-identifier]');
         const entry = pm.getPromptOrderEntry(pm.activeCharacter, row?.dataset.pmIdentifier);
         if (!entry) return;
@@ -105,6 +115,7 @@ export function createPresetTools(ctx, settings) {
         toggle.classList.toggle('fa-toggle-off', !entry.enabled);
         const counts = pm.tokenHandler?.getCounts?.();
         if (counts) counts[entry.identifier] = null;
+        groups.refresh();
         pm.renderDebounced?.();
         void Promise.resolve(pm.saveServiceSettings()).catch(error => notify(error.message, 'error'));
     }, true);
@@ -216,15 +227,27 @@ export function createPresetTools(ctx, settings) {
             if (linked.includes(key)) control.querySelector('input').dataset.wptLinked = '';
             controls.append(control);
         }
-        const legacy = element('details', { className: 'wpt-section' }, element('summary', { textContent: '跨预设条目库' }));
-        legacy.addEventListener('toggle', () => {
-            if (legacy.open) void loadLibrary(legacy).catch(error => notify(error.message, 'error'));
-        });
         return element('div', {},
             element('fieldset', { className: 'wpt-preset-fieldset' }, element('legend', { textContent: '预设优化' }), controls),
-            text('到聊天补全的预设条目列表查看分组。用条目右侧的「⋯」移动分组或收藏。'),
-            legacy);
+            text('到聊天补全的预设条目列表查看分组。点条目右侧的「⋯」展开操作。'),
+            makeLibrary());
     }
+
+    function makeLibrary(open = false) {
+        const view = element('details', { className: 'wpt-section wpt-preset-library', open }, element('summary', { textContent: '全局库' }));
+        const refresh = () => {
+            if (view.open) void loadLibrary(view).catch(error => notify(error.message, 'error'));
+        };
+        view.addEventListener('toggle', refresh);
+        refresh();
+        return view;
+    }
+
+    document.addEventListener('wpt-library-changed', () => {
+        for (const view of document.querySelectorAll('.wpt-preset-library[open]')) {
+            void loadLibrary(view).catch(error => notify(error.message, 'error'));
+        }
+    });
 
     async function loadLibrary(view) {
         const entries = await storage('library', ['getAll']);
@@ -248,7 +271,7 @@ export function createPresetTools(ctx, settings) {
                 button('移除', async () => {
                     await storage('library', ['delete', id]);
                     await loadLibrary(view);
-                }))) : [text('这里显示上一版已入库的条目。预设转移面板提供收藏和跨预设复制。')])));
+                }))) : [text('点预设条目的「⋯」，再点数据库图标即可入库。')])));
     }
 
     void import('/scripts/openai.js').then(module => {

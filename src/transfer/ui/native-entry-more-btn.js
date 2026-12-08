@@ -10,7 +10,8 @@ const MENU_SELECTOR = '.pt-entry-more-menu';
 const EVENT_NAMESPACE = '.pt-entry-more-btn';
 
 let eventsBound = false;
-let promptManagerPatched = false;
+let listObserver;
+let decorateFrame = 0;
 let nativeEntryMoreEnabled = false;
 
 function getParentDocument() {
@@ -48,14 +49,6 @@ function resolveCurrentPresetName() {
   } catch {
     return null;
   }
-}
-
-function isSupportedPromptManagerInstance(instance) {
-  return (
-    nativeEntryMoreEnabled &&
-    instance?.configuration?.prefix === 'completion_' &&
-    instance?.configuration?.containerIdentifier === 'completion_prompt_manager'
-  );
 }
 
 function createMoreButtonHtml(identifier) {
@@ -279,7 +272,6 @@ function showEntryMoreMenu(buttonElement, identifier) {
 
   const $panelContainer = findPanelContainer(buttonElement);
   ($panelContainer.length ? $panelContainer : $(getParentDocument().body)).append(menu);
-  buttonElement.dispatchEvent(new CustomEvent('wpt-transfer-entry-menu', { bubbles: true, detail: { menu: menu[0] } }));
   positionEntryMoreMenu(menu[0], buttonElement);
   $(buttonElement).addClass('is-open');
 }
@@ -339,190 +331,43 @@ function bindDocumentEvents() {
   eventsBound = true;
 }
 
-async function ensurePromptManagerPatched() {
-  if (promptManagerPatched) return;
-
-  const [{ PromptManager, INJECTION_POSITION }, { renderTemplateAsync }, { escapeHtml }] = await Promise.all([
-    import('/scripts/PromptManager.js'),
-    import('/scripts/templates.js'),
-    import('/scripts/utils.js'),
-  ]);
-
-  const prototype = PromptManager?.prototype;
-  if (!prototype) return;
-
-  if (prototype.__ptEntryMorePatched) {
-    promptManagerPatched = true;
+function decorateNativeRows() {
+  if (!nativeEntryMoreEnabled) return;
+  const list = getParentDocument().querySelector('#completion_prompt_manager ul#completion_prompt_manager_list:not(.wpt-duplicate-list)');
+  if (!list) return;
+  if (list.closest('.bai-bai-preset-vue-list-host') || list.classList.contains('wpt-group-view')) {
+    list.querySelectorAll(MORE_BUTTON_SELECTOR).forEach(button => button.remove());
     return;
   }
+  const $ = getJQuery();
+  for (const row of list.querySelectorAll(':scope > li[data-pm-identifier]')) {
+    const controls = row.querySelector('.prompt_manager_prompt_controls');
+    if (!controls?.querySelector('.prompt-manager-edit-action') || controls.querySelector(MORE_BUTTON_SELECTOR)) continue;
+    const [button] = $(createMoreButtonHtml(row.dataset.pmIdentifier));
+    controls.prepend(button);
+    bindEntryMoreButtonEvents(controls);
+  }
+}
 
-  const originalRenderPromptManagerListItems = prototype.renderPromptManagerListItems;
-
-  prototype.renderPromptManagerListItems = async function (...args) {
-    if (!isSupportedPromptManagerInstance(this)) {
-      return originalRenderPromptManagerListItems.apply(this, args);
-    }
-
-    if (!this.serviceSettings.prompts) return;
-
-    closeEntryMoreMenu();
-
-    const promptManagerList = this.listElement;
-    promptManagerList.innerHTML = '';
-
-    const { prefix } = this.configuration;
-    let listItemHtml = await renderTemplateAsync('promptManagerListHeader', { prefix });
-
-    this.getPromptsForCharacter(this.activeCharacter).forEach((prompt) => {
-      if (!prompt) return;
-
-      const listEntry = this.getPromptOrderEntry(this.activeCharacter, prompt.identifier);
-      const enabledClass = listEntry.enabled ? '' : `${prefix}prompt_manager_prompt_disabled`;
-      const draggableClass = `${prefix}prompt_manager_prompt_draggable`;
-      const markerClass = prompt.marker ? `${prefix}prompt_manager_marker` : '';
-      const tokens = this.tokenHandler?.getCounts()[prompt.identifier] ?? 0;
-
-      let warningClass = '';
-      let warningTitle = '';
-
-      const tokenBudget = this.serviceSettings.openai_max_context - this.serviceSettings.openai_max_tokens;
-      if (this.tokenUsage > tokenBudget * 0.8 && prompt.identifier === 'chatHistory') {
-        const warningThreshold = this.configuration.warningTokenThreshold;
-        const dangerThreshold = this.configuration.dangerTokenThreshold;
-
-        if (tokens <= dangerThreshold) {
-          warningClass = 'fa-solid tooltip fa-triangle-exclamation text_danger';
-          warningTitle = 'Very little of your chat history is being sent, consider deactivating some other prompts.';
-        } else if (tokens <= warningThreshold) {
-          warningClass = 'fa-solid tooltip fa-triangle-exclamation text_warning';
-          warningTitle = 'Only a few messages worth chat history are being sent.';
-        }
-      }
-
-      const calculatedTokens = tokens ? tokens : '-';
-
-      let detachSpanHtml = '';
-      if (this.isPromptDeletionAllowed(prompt)) {
-        detachSpanHtml = `
-          <span title="Remove" class="prompt-manager-detach-action caution fa-solid fa-chain-broken fa-xs"></span>
-        `;
-      } else {
-        detachSpanHtml = '<span class="fa-solid"></span>';
-      }
-
-      let editSpanHtml = '';
-      let moreSpanHtml = '';
-      if (this.isPromptEditAllowed(prompt)) {
-        editSpanHtml = `
-          <span title="Edit" class="prompt-manager-edit-action fa-solid fa-pencil fa-xs"></span>
-        `;
-        moreSpanHtml = createMoreButtonHtml(prompt.identifier);
-      } else {
-        editSpanHtml = '<span class="fa-solid"></span>';
-        moreSpanHtml = '<span class="fa-solid"></span>';
-      }
-
-      let toggleSpanHtml = '';
-      if (this.isPromptToggleAllowed(prompt)) {
-        toggleSpanHtml = `
-          <span class="prompt-manager-toggle-action ${listEntry.enabled ? 'fa-solid fa-toggle-on' : 'fa-solid fa-toggle-off'}"></span>
-        `;
-      } else {
-        toggleSpanHtml = '<span class="fa-solid"></span>';
-      }
-
-      const encodedName = escapeHtml(prompt.name);
-      const isMarkerPrompt = prompt.marker && prompt.injection_position !== INJECTION_POSITION.ABSOLUTE;
-      const isSystemPrompt =
-        !prompt.marker &&
-        prompt.system_prompt &&
-        prompt.injection_position !== INJECTION_POSITION.ABSOLUTE &&
-        !prompt.forbid_overrides;
-      const isImportantPrompt =
-        !prompt.marker &&
-        prompt.system_prompt &&
-        prompt.injection_position !== INJECTION_POSITION.ABSOLUTE &&
-        prompt.forbid_overrides;
-      const isUserPrompt =
-        !prompt.marker &&
-        !prompt.system_prompt &&
-        prompt.injection_position !== INJECTION_POSITION.ABSOLUTE;
-      const isInjectionPrompt = prompt.injection_position === INJECTION_POSITION.ABSOLUTE;
-      const isOverriddenPrompt =
-        Array.isArray(this.overriddenPrompts) && this.overriddenPrompts.includes(prompt.identifier);
-      const importantClass = isImportantPrompt ? `${prefix}prompt_manager_important` : '';
-      const iconLookup = prompt.role === 'system' && (prompt.marker || prompt.system_prompt) ? '' : prompt.role;
-
-      const promptRoles = {
-        assistant: { roleIcon: 'fa-robot', roleTitle: 'Prompt will be sent as Assistant' },
-        user: { roleIcon: 'fa-user', roleTitle: 'Prompt will be sent as User' },
-      };
-      const roleIcon = promptRoles[iconLookup]?.roleIcon || '';
-      const roleTitle = promptRoles[iconLookup]?.roleTitle || '';
-
-      listItemHtml += `
-        <li class="${prefix}prompt_manager_prompt ${draggableClass} ${enabledClass} ${markerClass} ${importantClass}" data-pm-identifier="${escapeHtml(prompt.identifier)}">
-          <span class="drag-handle">☰</span>
-          <span class="${prefix}prompt_manager_prompt_name" data-pm-name="${encodedName}">
-            ${isMarkerPrompt ? '<span class="fa-fw fa-solid fa-thumb-tack" title="Marker"></span>' : ''}
-            ${isSystemPrompt ? '<span class="fa-fw fa-solid fa-square-poll-horizontal" title="Global Prompt"></span>' : ''}
-            ${isImportantPrompt ? '<span class="fa-fw fa-solid fa-star" title="Important Prompt"></span>' : ''}
-            ${isUserPrompt ? '<span class="fa-fw fa-solid fa-asterisk" title="Preset Prompt"></span>' : ''}
-            ${isInjectionPrompt ? '<span class="fa-fw fa-solid fa-syringe" title="In-Chat Injection"></span>' : ''}
-            ${this.isPromptInspectionAllowed(prompt) ? `<a title="${encodedName}" class="prompt-manager-inspect-action">${encodedName}</a>` : `<span title="${encodedName}">${encodedName}</span>`}
-            ${roleIcon ? `<span data-role="${escapeHtml(prompt.role)}" class="fa-xs fa-solid ${roleIcon}" title="${roleTitle}"></span>` : ''}
-            ${isInjectionPrompt ? `<small class="prompt-manager-injection-depth">@ ${escapeHtml(prompt.injection_depth.toString())}</small>` : ''}
-            ${isOverriddenPrompt ? '<small class="fa-solid fa-address-card prompt-manager-overridden" title="Pulled from a character card"></small>' : ''}
-          </span>
-          <span>
-            <span class="prompt_manager_prompt_controls">
-              ${detachSpanHtml}
-              ${editSpanHtml}
-              ${moreSpanHtml}
-              ${toggleSpanHtml}
-            </span>
-          </span>
-          <span class="prompt_manager_prompt_tokens" data-pm-tokens="${calculatedTokens}"><span class="${warningClass}" title="${warningTitle}"> </span>${calculatedTokens}</span>
-        </li>
-      `;
-    });
-
-    promptManagerList.insertAdjacentHTML('beforeend', listItemHtml);
-
-    Array.from(promptManagerList.getElementsByClassName('prompt-manager-detach-action')).forEach((el) => {
-      el.addEventListener('click', this.handleDetach);
-    });
-
-    Array.from(promptManagerList.getElementsByClassName('prompt-manager-inspect-action')).forEach((el) => {
-      el.addEventListener('click', this.handleInspect);
-    });
-
-    Array.from(promptManagerList.getElementsByClassName('prompt-manager-edit-action')).forEach((el) => {
-      el.addEventListener('click', this.handleEdit);
-    });
-
-    Array.from(promptManagerList.querySelectorAll('.prompt-manager-toggle-action')).forEach((el) => {
-      el.addEventListener('click', this.handleToggle);
-    });
-
-    bindEntryMoreButtonEvents(promptManagerList);
-  };
-
-  prototype.__ptEntryMorePatched = true;
-  promptManagerPatched = true;
+function scheduleDecorate() {
+  if (decorateFrame) return;
+  decorateFrame = requestAnimationFrame(() => {
+    decorateFrame = 0;
+    decorateNativeRows();
+  });
 }
 
 function initNativeEntryMoreBtns() {
-  const shouldRefresh = !nativeEntryMoreEnabled || !promptManagerPatched;
   nativeEntryMoreEnabled = true;
-
   bindDocumentEvents();
-
-  void ensurePromptManagerPatched().then(() => {
-    if (shouldRefresh && nativeEntryMoreEnabled) {
-      return refreshNativePromptManager();
-    }
-  });
+  if (!listObserver) {
+    listObserver = new MutationObserver(records => {
+      if (records.some(record => record.target.closest?.('#completion_prompt_manager'))) scheduleDecorate();
+    });
+    listObserver.observe(getParentDocument().body, { childList: true, subtree: true });
+    getParentDocument().addEventListener('wpt-preset-layout', scheduleDecorate);
+  }
+  scheduleDecorate();
 }
 
 function destroyNativeEntryMoreBtns() {
@@ -538,9 +383,11 @@ function destroyNativeEntryMoreBtns() {
     eventsBound = false;
   }
 
+  listObserver?.disconnect();
+  listObserver = null;
+  parentDocument.removeEventListener('wpt-preset-layout', scheduleDecorate);
   closeEntryMoreMenu();
   $(MORE_BUTTON_SELECTOR).remove();
-  void refreshNativePromptManager();
 }
 
 export {
