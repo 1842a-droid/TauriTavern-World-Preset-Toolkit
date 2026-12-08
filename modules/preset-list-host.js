@@ -1,6 +1,6 @@
 const listSelector = 'ul#completion_prompt_manager_list';
 const vueHost = '.bai-bai-preset-vue-list-host';
-const oldGroupNodes = ':scope > :is(.bai-bai-preset-group, .bai-bai-preset-favorites, .bai-bai-preset-global-library, .bai-bai-preset-favorite-prompt, .pt-entry-group-header, .pt-entry-group-wrapper, .wpt-group-header)';
+const oldGroupNodes = '.bai-bai-preset-group, .bai-bai-preset-group-header, .bai-bai-preset-favorites, .bai-bai-preset-global-library, .bai-bai-preset-favorite-prompt, .pt-entry-group-header, .pt-entry-group-wrapper, .wpt-group-header:not([data-wpt-group-header])';
 const scheduled = new WeakSet();
 
 function hasLiveForeignLayout(list, ctx) {
@@ -37,7 +37,8 @@ export function getPresetListView(pm, ctx) {
     if (live) return { list, foreign: true };
 
     const wrapper = list.closest(vueHost);
-    const obsolete = Array.from(list.querySelectorAll(oldGroupNodes)).filter(row => !row.hasAttribute('data-wpt-group-header'));
+    // A restored mobile panel may put its cached group cards next to the UL, or nest them in a wrapper.
+    const obsolete = Array.from(host.querySelectorAll(oldGroupNodes)).filter(node => !node.parentElement?.closest(oldGroupNodes));
     if (!pm && (wrapper || obsolete.length)) return { list, foreign: true };
     if (wrapper) wrapper.replaceWith(list);
     for (const candidate of lists) {
@@ -56,7 +57,7 @@ export function getPresetListView(pm, ctx) {
             if (present.has(row.dataset.pmIdentifier) || !expected.has(row.dataset.pmIdentifier)) continue;
             present.add(row.dataset.pmIdentifier);
             row.hidden = false;
-            list.insertBefore(row, block);
+            list.append(row);
             needsNativeRender = true;
         }
         block.remove();
@@ -64,6 +65,7 @@ export function getPresetListView(pm, ctx) {
     if (needsNativeRender && pm?.render && !scheduled.has(list)) {
         scheduled.add(list);
         queueMicrotask(() => {
+            scheduled.delete(list);
             if (list.isConnected && pm.listElement === list) pm.render(false);
         });
     }

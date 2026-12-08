@@ -1,4 +1,6 @@
-import { getParentWindow } from '../core/utils.js';
+import { getParentWindow, getSillyTavernContext } from '../core/utils.js';
+import { readGroupData } from '../../../modules/group-data.js';
+import { readLibrarySource, setLibraryFavorite } from '../../../modules/prompt-library.js';
 import { loadTransferSettings, saveTransferSettings } from '../settings/settings-manager.js';
 import { getWorldbookFavoritesSet, setWorldbookEntryFavorite } from './worldbook-common.js';
 
@@ -55,20 +57,36 @@ function getPresetFavoriteList(containerName) {
   const container = normalizeKey(containerName);
   if (!container) return [];
   const store = getStore();
-  return normalizeList(store.preset?.[container]);
+  const ctx = getSillyTavernContext();
+  const manager = ctx?.mainApi === 'openai' && ctx.getPresetManager?.('openai');
+  const authors = manager && readGroupData(readLibrarySource(manager, container)?.extensions).favorites;
+  return [...new Set([...normalizeList(store.preset?.[container]), ...(authors || [])])];
 }
 
-function setPresetFavorite(containerName, identifier, favorite) {
+async function setPresetFavorite(containerName, identifier, favorite) {
   const container = normalizeKey(containerName);
   const id = normalizeKey(identifier);
   if (!container || !id) return false;
 
+  const ctx = getSillyTavernContext();
+  if (ctx?.mainApi !== 'openai') {
+    const store = getStore();
+    const ids = new Set(normalizeList(store.preset[container]));
+    if (favorite) ids.add(id);
+    else ids.delete(id);
+    store.preset[container] = [...ids];
+    saveStore(store);
+    emitFavoritesChanged('preset', container);
+    return true;
+  }
+  const manager = ctx.getPresetManager('openai');
+  await setLibraryFavorite(manager, container, id, favorite);
   const store = getStore();
-  const current = new Set(getPresetFavoriteList(container));
-  if (favorite) current.add(id);
-  else current.delete(id);
-  store.preset[container] = Array.from(current);
-  saveStore(store);
+  const legacy = normalizeList(store.preset?.[container]);
+  if (legacy.includes(id)) {
+    store.preset[container] = legacy.filter(value => value !== id);
+    saveStore(store);
+  }
   emitFavoritesChanged('preset', container);
   return true;
 }

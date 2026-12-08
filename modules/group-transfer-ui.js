@@ -1,5 +1,6 @@
 import { planGroupTransfer, readGroupData } from './group-data.js';
 import { button, element, notify, select, setText } from './ui.js';
+import { mountLibraryTransfer, updateSavedPreset } from './prompt-library.js';
 
 export function mountGroupTransfer(modal, getContext) {
     const actionArea = modal.querySelector('.action-section');
@@ -22,6 +23,7 @@ export function mountGroupTransfer(modal, getContext) {
         element('div', { className: 'wpt-controls' }, direction, group, copy, move),
         status);
     actionArea.append(panel);
+    mountLibraryTransfer(actionArea, ctx, manager, modal);
     let busy = false;
     const pickNames = () => direction.value === 'left' ? [left.value, right.value] : [right.value, left.value];
 
@@ -56,21 +58,7 @@ export function mountGroupTransfer(modal, getContext) {
             !options.length ? '源预设没有可转移的柏宝箱分组。' : '保留原条目顺序和开关状态。酒馆内置条目留在源预设。');
     }
 
-    async function updateMemory(name, data) {
-        const { presets, preset_names: names } = manager.getPresetList();
-        const index = Array.isArray(names) ? names.indexOf(name) : names[name];
-        if (Number.isInteger(index) && index >= 0) presets[index] = data;
-        if (manager.getSelectedPresetName() !== name) return;
-        const { promptManager } = await import('/scripts/openai.js');
-        if (manager.getSelectedPresetName() !== name) return;
-        const live = manager.getPresetList().settings;
-        for (const key of ['extensions', 'prompts', 'prompt_order']) {
-            live[key] = structuredClone(data[key]);
-            if (promptManager?.serviceSettings) promptManager.serviceSettings[key] = live[key];
-        }
-        promptManager?.renderNowAndRefresh?.();
-        ctx.saveSettingsDebounced();
-    }
+    const updateMemory = (name, data) => updateSavedPreset(ctx, manager, name, data);
 
     async function execute(removeSource) {
         if (busy) return;

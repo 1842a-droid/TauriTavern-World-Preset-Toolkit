@@ -1,6 +1,7 @@
-import { createBackupTools, storage } from './backups.js';
-import { createPresetGroups } from './preset-groups.js';
-import { getPresetListView } from './preset-list-host.js';
+import { createBackupTools } from './backups.js';
+import { copyLibraryToPreset, libraryPreview, listLibrary, removeLibraryRecord } from './prompt-library.js';
+import { createPresetGroups } from './preset-groups.js?v=1.3.0';
+import { getPresetListView } from './preset-list-host.js?v=1.3.0';
 import { mountDrag } from './drag.js';
 import { button, element, notify, setting, text } from './ui.js';
 
@@ -234,7 +235,7 @@ export function createPresetTools(ctx, settings) {
     }
 
     function makeLibrary(open = false) {
-        const view = element('details', { className: 'wpt-section wpt-preset-library', open }, element('summary', { textContent: '全局库' }));
+        const view = element('details', { className: 'wpt-section wpt-preset-library', open }, element('summary', { textContent: '收藏条目（全局库）' }));
         const refresh = () => {
             if (view.open) void loadLibrary(view).catch(error => notify(error.message, 'error'));
         };
@@ -244,34 +245,28 @@ export function createPresetTools(ctx, settings) {
     }
 
     document.addEventListener('wpt-library-changed', () => {
+        groups.refresh();
         for (const view of document.querySelectorAll('.wpt-preset-library[open]')) {
             void loadLibrary(view).catch(error => notify(error.message, 'error'));
         }
     });
 
     async function loadLibrary(view) {
-        const entries = await storage('library', ['getAll']);
+        const entries = await listLibrary(manager());
         if (!view.open) return;
         const summary = view.firstElementChild;
         view.replaceChildren(summary, element('div', { className: 'wpt-section-body wpt-stack' },
-            ...(entries.length ? entries.map(({ id, prompt }) => element('div', { className: 'wpt-record' },
-                element('strong', { textContent: prompt.name || '未命名条目' }),
+            ...(entries.length ? entries.map(record => element('div', { className: 'wpt-record' },
+                libraryPreview(record),
                 button('加入当前预设', async () => {
-                    const pm = promptManager();
-                    const active = pm?.activeCharacter;
                     const name = presetName();
-                    if (!active || !name) throw new Error('请先打开目标预设');
-                    const identifier = crypto.randomUUID();
-                    pm.addPrompt({ ...structuredClone(prompt), identifier }, identifier);
-                    pm.getPromptOrderForCharacter(active).push({ identifier, enabled: false });
-                    pm.renderNowAndRefresh();
-                    await pm.saveServiceSettings();
-                    if (isCurrent(name)) await manager().savePreset(name);
+                    if (!name) throw new Error('请先打开目标预设');
+                    await copyLibraryToPreset(ctx, manager(), name, [record]);
+                    notify('已加入当前预设');
                 }),
                 button('移除', async () => {
-                    await storage('library', ['delete', id]);
-                    await loadLibrary(view);
-                }))) : [text('点预设条目的「⋯」，再点数据库图标即可入库。')])));
+                    await removeLibraryRecord(manager(), record);
+                }))) : [text('点预设条目的「⋯」，再点星星即可收藏。')])));
     }
 
     void import('/scripts/openai.js').then(module => {

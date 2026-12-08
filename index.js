@@ -1,5 +1,5 @@
-import { createWorldTools, worldDefaults } from './modules/world.js';
-import { createPresetTools, presetDefaults } from './modules/presets.js';
+import { applyWorldLayoutDefaults, createWorldTools, worldDefaults } from './modules/world.js?v=1.3.0';
+import { createPresetTools, presetDefaults } from './modules/presets.js?v=1.3.0';
 import { button, element } from './modules/ui.js';
 
 const key = 'worldPresetToolkit';
@@ -9,9 +9,9 @@ let transferModule;
 
 function getTransfer() {
     if (!transferModule) {
-        const link = element('link', { rel: 'stylesheet', href: new URL('./modules/transfer.bundle.css', import.meta.url).href });
+        const link = element('link', { rel: 'stylesheet', href: new URL('./modules/transfer.bundle.css?v=1.3.0', import.meta.url).href });
         document.head.append(link);
-        transferModule = import('./modules/transfer.bundle.js').catch(error => {
+        transferModule = import('./modules/transfer.bundle.js?v=1.3.0').catch(error => {
             link.remove();
             transferModule = null;
             throw error;
@@ -23,12 +23,19 @@ function getTransfer() {
 function start() {
     const ctx = globalThis.SillyTavern?.getContext?.();
     if (!ctx?.extensionSettings || !document.body) return false;
+    const instance = Symbol.for('worldPresetToolkit.active');
+    if (document[instance]) return true;
+    document[instance] = true;
 
     const settings = ctx.extensionSettings[key] = {
         ...worldDefaults,
         ...presetDefaults,
         ...ctx.extensionSettings[key],
     };
+    if (settings.worldLayoutVersion !== 1) {
+        applyWorldLayoutDefaults(settings);
+        ctx.saveSettingsDebounced();
+    }
     const world = createWorldTools(settings);
     const preset = createPresetTools(ctx, settings);
     const save = () => {

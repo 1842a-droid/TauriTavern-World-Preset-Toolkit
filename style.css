@@ -29,6 +29,7 @@
 }
 
 .wpt-hidden { display: none !important; }
+#completion_prompt_manager .wpt-stale-group-header { display: none !important; }
 .wpt-line-drag .drag-handle, .wpt-world-line .drag-handle { touch-action: none; }
 .wpt-drag-source { opacity: .28; }
 .wpt-drag-ghost, .wpt-drag-line {
@@ -170,6 +171,8 @@
 .wpt-destructive-icon { color: var(--fullred, #d36767); }
 .wpt-group-view li.wpt-actions-open { content-visibility: visible !important; }
 .wpt-library-popup { max-width: min(580px, 92vw); color: inherit; background: var(--SmartThemeBlurTintColor, #313038); }
+.wpt-library-preview { flex: 1 1 10em; min-width: 0; text-align: start; overflow-wrap: anywhere; }
+.wpt-library-preview summary { cursor: pointer; }
 .wpt-group-transfer { border: 1px solid currentColor; border-radius: 8px; padding: 5px 9px; margin: 5px 0; }
 #preset-transfer-modal[data-pt-adapter], #preset-transfer-modal[data-pt-adapter] .transfer-modal-content { box-sizing: border-box; }
 #preset-transfer-modal .action-section:has(.wpt-group-transfer) { flex-wrap: wrap; }
@@ -179,7 +182,41 @@
 .wpt-group-transfer-status { opacity: .8; font-size: .9em; }
 .wpt-group-transfer.wpt-busy .wpt-controls { pointer-events: none; opacity: .7; }
 
+#completion_prompt_manager #completion_prompt_manager_list.wpt-group-view > li.wpt-actions-open > .completion_prompt_manager_prompt_name {
+    display: none !important;
+}
+#completion_prompt_manager #completion_prompt_manager_list.wpt-group-view > li.wpt-actions-open > span:has(> .prompt_manager_prompt_controls) {
+    grid-column: 2 / 4;
+    min-width: 0;
+}
+#completion_prompt_manager #completion_prompt_manager_list.wpt-group-view > li.wpt-actions-open .prompt_manager_prompt_controls,
+#completion_prompt_manager #completion_prompt_manager_list.wpt-group-view > li.wpt-actions-open :is(.wpt-row-actions, .wpt-row-extra) {
+    display: flex;
+    flex-wrap: wrap;
+    min-width: 0;
+    max-width: 100%;
+    gap: 1px;
+}
+#completion_prompt_manager .wpt-icon-button:disabled { opacity: .35; }
+#completion_prompt_manager .wpt-range-button { display: inline-flex; align-items: center; gap: 4px; width: auto; padding-inline: 4px; font-size: .8em; }
+#completion_prompt_manager #completion_prompt_manager_list .prompt_manager_prompt_controls :is(.prompt-manager-detach-action, .fa-chain-broken, .fa-link-slash, .fa-unlink) { display: none !important; }
+#world_popup_entries_list .world_entry .wpt-hidden { display: none !important; }
+.wpt-world-settings .wpt-grid { grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr)); gap: 10px 14px; }
+#world_popup_entries_list .WIEntryTitleAndStatus { min-width: 0; column-gap: .65rem; }
+#world_popup_entries_list .WIEntryTitleAndStatus > :has([name="comment"]) { flex: 1 1 0; min-width: 0; }
+#world_popup_entries_list textarea[name="comment"] { width: 100%; min-width: 0; box-sizing: border-box; white-space: pre-wrap; overflow-wrap: anywhere; overflow-x: hidden; }
+#world_popup_entries_list .WIEntryTitleAndStatus > [name="entryStateSelector"] { flex: 0 0 auto; }
+
 @media (max-width: 768px) {
+    .wpt-world-settings .wpt-grid { grid-template-columns: 1fr; }
+    #world_popup_entries_list .inline-drawer-header:has(> .world_entry_thin_controls) { display: grid; grid-template-columns: auto minmax(0, 1fr) repeat(3, auto); align-items: center; }
+    #world_popup_entries_list .inline-drawer-header > .world_entry_thin_controls { grid-column: 2 / -1; min-width: 0; }
+    #world_popup_entries_list .inline-drawer-header > .move_entry_button { grid-column: 3; }
+    #world_popup_entries_list .inline-drawer-header > .duplicate_entry_button { grid-column: 4; }
+    #world_popup_entries_list .inline-drawer-header > .delete_entry_button { grid-column: 5; }
+    #world_popup_entries_list .world_entry_thin_controls > .flex-container:has(> .WIEntryTitleAndStatus) { flex: 1 1 0; min-width: 0; flex-wrap: wrap; }
+    #world_popup_entries_list .WIEntryTitleAndStatus { flex: 1 1 100%; flex-wrap: nowrap; align-items: center; }
+    #world_popup_entries_list .WIEnteryHeaderControls { flex: 1 1 100%; min-width: 0; flex-wrap: wrap; }
     .wpt-icon-button { width: 25px; }
     #preset-transfer-modal[data-pt-adapter] .preset-selection { display: flex; flex-direction: column; }
     #preset-transfer-modal[data-pt-adapter] .transfer-modal-content { padding-inline: 14px; }

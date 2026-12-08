@@ -2,23 +2,24 @@ import { mountDrag, styleSortable } from './drag.js';
 import { element, section, setting, text } from './ui.js';
 
 const fields = [
-    ['additional', '额外匹配来源', '[data-i18n="Additional Matching Sources"]', '.inline-drawer'],
+    ['additional', '额外匹配来源', 'input[name="matchCharacterDescription"]', '.inline-drawer'],
     ['key', '主要关键字', '[name="key"]', '[name="keywordsAndLogicBlock"] > div'],
     ['logic', '选择性逻辑', '[name="entryLogicType"]', '[name="keywordsAndLogicBlock"] > div'],
     ['secondary', '可选过滤器', '[name="keysecondary"]', '[name="keywordsAndLogicBlock"] > div'],
     ['character', '角色与标签过滤', '[name="characterFilter"]', '.flex4, .flex5'],
-    ['triggers', '生成触发器', '[name="triggers"]', '.flex4, .flex5'],
+    ['triggers', '筛选生成触发器', 'select[name="triggers"]', '.flex4, .flex5'],
+    ['probability', '触发概率', 'input[name="probability"]', '.probabilityContainer, .world_entry_form_control'],
     ['depth', '扫描深度', '[name="scanDepth"]'],
     ['case', '区分大小写', '[name="caseSensitive"]'],
     ['words', '完整单词', '[name="matchWholeWords"]'],
     ['scoring', '分组评分', '[name="useGroupScoring"]'],
     ['automation', '自动化 ID', '[name="automationId"]'],
     ['recursionLevel', '递归等级', '[name="delayUntilRecursionLevel"]'],
-    ['groups', '包含组', '[name="group"], [name="groupOverride"]'],
-    ['weight', '组权重', '[name="groupWeight"]'],
-    ['sticky', '粘性', '[name="sticky"]'],
-    ['cooldown', '冷却', '[name="cooldown"]'],
-    ['delay', '延迟', '[name="delay"]'],
+    ['groups', '包含组', '[name="group"], [name="groupOverride"]', '.flex4'],
+    ['weight', '组权重', '[name="groupWeight"]', '.flex2'],
+    ['sticky', '粘性', '[name="sticky"]', '.flex2'],
+    ['cooldown', '冷却', '[name="cooldown"]', '.flex2'],
+    ['delay', '延迟', '[name="delay"]', '.flex2'],
     ['exclude', '不可递归', '[name="excludeRecursion"]', 'label'],
     ['prevent', '防止进一步递归', '[name="preventRecursion"]', 'label'],
     ['delayRecursion', '延迟到递归', '[name="delay_until_recursion"]', 'label'],
@@ -37,6 +38,13 @@ export const worldDefaults = {
     worldSpeed: 18,
     ...Object.fromEntries(fields.map(([id]) => [`worldHide_${id}`, false])),
 };
+
+export function applyWorldLayoutDefaults(settings) {
+    if (settings.worldLayoutVersion === 1) return;
+    settings.slimWorld = true;
+    for (const field of ['triggers', 'probability', 'groups', 'weight', 'sticky', 'cooldown', 'delay']) settings[`worldHide_${field}`] = true;
+    settings.worldLayoutVersion = 1;
+}
 
 export function createWorldTools(settings) {
     const attached = new WeakSet();
@@ -67,8 +75,14 @@ export function createWorldTools(settings) {
             const entry = control.closest('.world_entry');
             for (const [, , selector, wrapper] of mask) {
                 if (!entry || !control.matches(selector)) continue;
-                const clear = control.closest(wrapper ?? '.world_entry_form_control, label, .flex1') ?? control;
+                const clear = (wrapper && control.closest(wrapper)) || control.closest('.world_entry_form_control')
+                    || control.closest('.range-block-range')?.parentElement || control;
                 if (clear !== entry && entry.contains(clear) && !clear.querySelector('[name="content"]')) next.add(clear);
+            }
+        }
+        if (mask.length) {
+            for (const row of list.querySelectorAll('.world_entry_edit > .flex-container.wide100p.flexGap10, [name="keywordsAndLogicBlock"], [name="perEntryOverridesBlock"]')) {
+                if (row.children.length && [...row.children].every(child => next.has(child))) next.add(row);
             }
         }
         for (const previous of marked) if (!next.has(previous)) previous.classList.remove('wpt-hidden');
@@ -83,7 +97,7 @@ export function createWorldTools(settings) {
     function render(save) {
         const rows = element('div', { className: 'wpt-grid' },
             ...fields.map(([id, label]) => setting(settings, `worldHide_${id}`, label, save)));
-        return element('div', {},
+        return element('div', { className: 'wpt-world-settings' },
             section('条目界面',
                 setting(settings, 'slimWorld', '精简世界书编辑面板', save),
                 text('勾选要从编辑器隐藏的字段。字段值和触发逻辑保留。'), rows),
