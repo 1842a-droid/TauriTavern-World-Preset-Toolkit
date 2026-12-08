@@ -97,7 +97,17 @@
 .wpt-combined-entry-actions [hidden] { display: none !important; }
 .wpt-group-view li:has(.wpt-group-menu[open]) { position: relative; z-index: 2; content-visibility: visible !important; }
 .wpt-group-transfer { border: 1px solid currentColor; border-radius: 8px; padding: 5px 9px; margin: 5px 0; }
+#preset-transfer-modal[data-pt-adapter], #preset-transfer-modal[data-pt-adapter] .transfer-modal-content { box-sizing: border-box; }
+#preset-transfer-modal .action-section:has(.wpt-group-transfer) { flex-wrap: wrap; }
+.wpt-group-transfer { flex: 1 0 100%; grid-column: 1 / -1; box-sizing: border-box; min-width: 0; }
 .wpt-group-transfer summary { cursor: pointer; }
 .wpt-group-transfer .wpt-controls { margin-top: 8px; }
 .wpt-group-transfer-status { opacity: .8; font-size: .9em; }
 .wpt-group-transfer.wpt-busy .wpt-controls { pointer-events: none; opacity: .7; }
+
+@media (max-width: 768px) {
+    #preset-transfer-modal[data-pt-adapter] .preset-selection { display: flex; flex-direction: column; }
+    #preset-transfer-modal[data-pt-adapter] .transfer-modal-content { padding-inline: 14px; }
+    #preset-transfer-modal[data-pt-adapter] .preset-field { padding: 12px; }
+    #preset-transfer-modal[data-pt-adapter] .wpt-group-transfer .wpt-controls select { min-width: 0; }
+}

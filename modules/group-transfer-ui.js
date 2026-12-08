@@ -21,7 +21,7 @@ export function mountGroupTransfer(modal, getContext) {
         element('summary', { textContent: '按分组转移' }),
         element('div', { className: 'wpt-controls' }, direction, group, copy, move),
         status);
-    actionArea.after(panel);
+    actionArea.append(panel);
     let busy = false;
     const pickNames = () => direction.value === 'left' ? [left.value, right.value] : [right.value, left.value];
 
