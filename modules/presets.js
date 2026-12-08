@@ -1,6 +1,6 @@
 import { createBackupTools } from './backups.js';
 import { copyLibraryToPreset, libraryPreview, listLibrary, removeLibraryRecord } from './prompt-library.js';
-import { createPresetGroups } from './preset-groups.js?v=1.3.0';
+import { createPresetGroups } from './preset-groups.js?v=1.3.1';
 import { getPresetListView } from './preset-list-host.js?v=1.3.0';
 import { mountDrag } from './drag.js';
 import { button, element, notify, setting, text } from './ui.js';

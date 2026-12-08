@@ -38,6 +38,53 @@ export function createPresetGroups(ctx, settings, getPM, openLibrary) {
     let foreign = false;
     let openActions;
     let rangeStart;
+    const pendingFolds = new Map();
+    const foldTimers = new Map();
+    const searchFolds = new Set();
+
+    function queueFoldSave(name) {
+        clearTimeout(foldTimers.get(name));
+        foldTimers.delete(name);
+        const batch = pendingFolds.get(name);
+        if (!batch?.size) return;
+        const changes = new Map(batch);
+        const save = async () => {
+            const manager = getManager();
+            const stored = manager?.getCompletionPresetByName(name);
+            if (!stored) return;
+            const data = read(name);
+            const groups = data.groups.map(group => changes.has(group.id) ? { ...group, collapsed: changes.get(group.id).collapsed } : group);
+            if (!groups.some((group, i) => group.collapsed !== data.groups[i].collapsed)) return;
+            const field = serializeGroups({ ...data, groups });
+            const merge = extensions => ({ ...extensions, baibaiToolkit: { ...extensions?.baibaiToolkit, presetPromptGroups: field } });
+            // The save endpoint expects a preset. Reuse the persisted prompt arrays without copying or modifying them.
+            await manager.savePreset(name, { ...stored, extensions: merge(stored.extensions) }, { skipUpdate: true });
+            const latest = manager.getCompletionPresetByName(name);
+            if (latest) latest.extensions = merge(latest.extensions);
+            if (manager.getSelectedPresetName() === name) {
+                const live = manager.getPresetList().settings;
+                live.extensions = merge(live.extensions);
+                const pm = getPM();
+                if (pm?.serviceSettings) pm.serviceSettings.extensions = live.extensions;
+                ctx.saveSettingsDebounced();
+            }
+            cached = null;
+        };
+        writeQueue = writeQueue.catch(() => {}).then(save).then(() => finish(false), error => {
+            notify(error.message || '分组展开状态保存失败', 'error');
+            finish(true);
+        });
+        function finish(failed) {
+            const pending = pendingFolds.get(name);
+            if (!pending) return;
+            for (const [id, value] of changes) if (pending.get(id) === value) pending.delete(id);
+            if (!pending.size) pendingFolds.delete(name);
+            if (failed && getManager()?.getSelectedPresetName() === name) refresh();
+        }
+    }
+    document.addEventListener('visibilitychange', () => {
+        if (document.hidden) for (const name of foldTimers.keys()) queueFoldSave(name);
+    });
 
     function read(name = getManager()?.getSelectedPresetName()) {
         if (metadataByName.has(name)) return metadataByName.get(name);
@@ -184,6 +231,7 @@ export function createPresetGroups(ctx, settings, getPM, openLibrary) {
         if (lastPreset !== presetName) {
             closeActions();
             rangeStart = null;
+            searchFolds.clear();
             query = '';
             lastPreset = presetName;
         }
@@ -192,7 +240,7 @@ export function createPresetGroups(ctx, settings, getPM, openLibrary) {
         if (!toolbar?.isConnected) {
             const search = element('input', { className: 'text_pole', type: 'search', placeholder: '搜索预设条目' });
             search.setAttribute('aria-label', '搜索预设条目');
-            search.addEventListener('input', () => { query = search.value; refresh(); });
+            search.addEventListener('input', () => { query = search.value; searchFolds.clear(); refresh(); });
             const add = iconButton('folder-plus', '新建分组', () => manageGroups());
             const library = iconButton('database', '打开全局库', openLibrary);
             toolbar = element('div', { className: 'wpt-controls wpt-prompt-toolbar' }, search, add, library);
@@ -203,8 +251,15 @@ export function createPresetGroups(ctx, settings, getPM, openLibrary) {
         if (search.value !== query) search.value = query;
         const term = normalized(query.trim());
         const byId = new Map(rows.map(row => [orderId(row), row]));
+        const favorites = new Set(data.favorites);
+        const searchPrompts = term && new Map((pm?.serviceSettings?.prompts ?? []).map(prompt => [prompt.identifier, prompt]));
+        const searchMatches = term ? new Set() : null;
         const entries = new Map((pm?.activeCharacter ? pm.getPromptOrderForCharacter(pm.activeCharacter) : []).map(entry => [entry.identifier, entry]));
-        const byGroup = new Map(data.groups.map((group, i) => [group.id, { group, anchor: rows.length + i, count: 0, enabled: 0, match: 0 }]));
+        const groupFolds = pendingFolds.get(presetName);
+        const byGroup = new Map(data.groups.map((group, i) => [group.id, {
+            group, anchor: rows.length + i, count: 0, enabled: 0, match: 0, matchedRows: [],
+            collapsed: term ? searchFolds.has(group.id) : groupFolds?.get(group.id)?.collapsed ?? group.collapsed,
+        }]));
         // Anchor the card to its first member in the host list. Empty groups follow all entries.
         rows.forEach((row, index) => {
             const info = byGroup.get(data.members.get(orderId(row)));
@@ -217,20 +272,21 @@ export function createPresetGroups(ctx, settings, getPM, openLibrary) {
         list.classList.toggle('wpt-group-filtered', Boolean(term));
         for (const [index, row] of rows.entries()) {
             const id = orderId(row);
-            const rowName = row.querySelector('[data-pm-name]')?.dataset.pmName || pm?.getPromptById(id)?.name;
-            const matches = !term || normalized(`${rowName}\n${pm?.getPromptById(id)?.content ?? ''}`).includes(term);
+            const prompt = term && (searchPrompts.get(id) ?? pm?.getPromptById(id));
+            const matches = !term || normalized(`${prompt?.name ?? row.querySelector('[data-pm-name]')?.dataset.pmName}\n${prompt?.content ?? ''}`).includes(term);
+            if (matches) searchMatches?.add(id);
             const info = byGroup.get(data.members.get(id));
             if (info) {
                 info.count++;
                 if (entries.get(id)?.enabled ?? !row.classList.contains('completion_prompt_manager_prompt_disabled')) info.enabled++;
-                if (matches) info.match++;
+                if (matches) { info.match++; info.matchedRows.push(row); }
                 row.dataset.wptGroup = info.group.id;
             } else delete row.dataset.wptGroup;
             row.style.order = String((info?.anchor ?? index) * 2 + 3);
-            row.classList.toggle('wpt-hidden', !matches || (!term && Boolean(info?.group.collapsed)));
+            row.classList.toggle('wpt-hidden', !matches || Boolean(info?.collapsed));
             row.classList.toggle('wpt-group-disabled', info?.group.enabled === false);
             row.classList.toggle('wpt-group-entry', Boolean(info));
-            renderRowControls(row, id, data);
+            renderRowControls(row, id, favorites.has(id));
         }
         for (const [id, header] of state.rows) {
             if (!byGroup.has(id) || header.element.parentElement !== list) {
@@ -244,7 +300,7 @@ export function createPresetGroups(ctx, settings, getPM, openLibrary) {
         }
         for (const node of host.querySelectorAll('.wpt-favorite-group')) if (node !== state.favorites) node.remove();
         suppressCachedCards(host, list, data.groups);
-        for (const { group, anchor, count, enabled, match } of byGroup.values()) {
+        for (const { group, anchor, count, enabled, match, matchedRows, collapsed } of byGroup.values()) {
             let header = state.rows.get(group.id);
             if (!header) {
                 header = makeGroupHeader(group.id);
@@ -256,12 +312,13 @@ export function createPresetGroups(ctx, settings, getPM, openLibrary) {
             header.element.classList.toggle('wpt-group-disabled', !group.enabled);
             setText(header.label, group.name);
             setText(header.count, `(${enabled}/${count})`);
-            header.chevron.classList.toggle('wpt-open', !group.collapsed || Boolean(term));
-            header.open.setAttribute('aria-expanded', String(!group.collapsed || Boolean(term)));
+            header.matchedRows = matchedRows;
+            header.chevron.classList.toggle('wpt-open', !collapsed);
+            header.open.setAttribute('aria-expanded', String(!collapsed));
             setIconLabel(header.toggle, group.enabled ? 'toggle-on' : 'toggle-off', group.enabled ? '关闭整组' : '开启整组');
             header.toggle.setAttribute('aria-pressed', String(group.enabled));
         }
-        renderFavorites(list, state, data, byId, term);
+        renderFavorites(list, state, data, byId, searchMatches);
     }
 
     function suppressCachedCards(host, list, groups) {
@@ -293,7 +350,23 @@ export function createPresetGroups(ctx, settings, getPM, openLibrary) {
         chevron.classList.add('wpt-group-chevron');
         const label = element('strong');
         const count = element('small', { className: 'wpt-group-count' });
-        const open = button('', mutate(group => { group.collapsed = !group.collapsed; }));
+        const open = button('', () => {
+            const name = getManager()?.getSelectedPresetName();
+            if (!name || name !== lastPreset) return;
+            const collapsed = open.getAttribute('aria-expanded') === 'true';
+            chevron.classList.toggle('wpt-open', !collapsed);
+            open.setAttribute('aria-expanded', String(!collapsed));
+            for (const row of header.matchedRows) row.classList.toggle('wpt-hidden', collapsed);
+            if (query.trim()) {
+                if (collapsed) searchFolds.add(id);
+                else searchFolds.delete(id);
+                return;
+            }
+            if (!pendingFolds.has(name)) pendingFolds.set(name, new Map());
+            pendingFolds.get(name).set(id, { collapsed });
+            clearTimeout(foldTimers.get(name));
+            foldTimers.set(name, setTimeout(() => queueFoldSave(name), 400));
+        });
         open.className = 'wpt-group-title';
         open.append(chevron, label, count);
         const toggle = iconButton('toggle-on', '关闭整组', mutate(group => { group.enabled = !group.enabled; }, { refreshPrompt: true }));
@@ -321,10 +394,11 @@ export function createPresetGroups(ctx, settings, getPM, openLibrary) {
         const groupRow = element('li', { className: 'wpt-group-header' }, open,
             element('div', { className: 'wpt-group-buttons' }, toggle, rename, remove));
         groupRow.dataset.wptGroupHeader = id;
-        return { open, toggle, chevron, count, label, element: groupRow };
+        const header = { open, toggle, chevron, count, label, element: groupRow, matchedRows: [] };
+        return header;
     }
 
-    function renderRowControls(row, id, data) {
+    function renderRowControls(row, id, isFavorite) {
         const parent = row.querySelector('.prompt_manager_prompt_controls');
         if (!parent) return;
         parent.querySelectorAll('.prompt-manager-detach-action, .fa-chain-broken, .fa-link-slash, .fa-unlink').forEach(node => node.remove());
@@ -340,47 +414,61 @@ export function createPresetGroups(ctx, settings, getPM, openLibrary) {
             const more = iconButton('ellipsis', '更多操作', () => {
                 if (openActions === state) return closeActions();
                 closeActions();
+                if (!state.actions) {
+                    Object.assign(state, createRowActions(id, nativeEdit));
+                    state.controls.append(state.actions);
+                }
+                syncMenu(state, id);
                 openActions = state;
                 setActionsOpen(state, true);
                 state.actions.querySelector('button:not([hidden])')?.focus({ preventScroll: true });
             });
-            const wrap = action => async () => {
-                closeActions();
-                await action();
-            };
-            const star = iconButton('star', '收藏', wrap(() => toggleFavorite(id)));
-            const add = iconButton('database', '添加到全局库', wrap(() => addToLibrary(id)));
-            const trash = iconButton('trash-can', '删除条目', wrap(() => removeEntry(id)));
-            trash.classList.add('wpt-destructive-icon');
-            const copy = iconButton('copy', '复制条目', wrap(() => copyEntry(id)));
-            const move = iconButton('folder-open', '移动到分组', wrap(() => manageGroups(id)));
-            const editProxy = nativeEdit ? iconButton('pencil', '编辑条目', wrap(() => nativeEdit.click())) : null;
-            const start = iconButton('flag', '设为分组开始', wrap(() => {
-                rangeStart = { id, name: lastPreset, character: getPM()?.activeCharacter?.id };
-                refresh();
-                notify('已标记起点，在末条的「⋯」里点「设为分组结束」。');
-            }));
-            const end = iconButton('flag-checkered', '设为分组结束', wrap(() => finishRange(id)));
-            start.classList.add('wpt-range-button');
-            end.classList.add('wpt-range-button');
-            start.append('分组开始');
-            end.append('分组结束');
-            const actions = element('span', { className: 'wpt-row-actions', hidden: true }, star, add, trash, copy, move, ...(editProxy ? [editProxy] : []), start, end);
-            const extras = element('span', { className: 'wpt-row-extra' }, favorite, more, actions);
+            const extras = element('span', { className: 'wpt-row-extra' }, favorite, more);
             more.setAttribute('aria-expanded', 'false');
             parent.prepend(extras);
-            state = { controls: extras, more, actions, favorite, star, trash, start, end, editProxy, editAction: nativeEdit };
+            state = { controls: extras, more, favorite, editAction: nativeEdit, isFavorite: false };
             controls.set(row, state);
         }
         nativeEdit?.classList.toggle('wpt-native-action-hidden', settings.promptEditInMenu);
-        const prompt = getPM()?.getPromptById(id);
-        state.trash.hidden = !prompt || !(getPM()?.isPromptDeletionAllowed?.(prompt) ?? (!prompt.system_prompt && !prompt.marker));
-        state.end.disabled = !rangeStart || rangeStart.character !== getPM()?.activeCharacter?.id;
+        state.isFavorite = isFavorite;
+        state.favorite.hidden = !state.isFavorite || openActions === state;
+        if (openActions === state) syncMenu(state, id);
+    }
+
+    function createRowActions(id, nativeEdit) {
+        const wrap = action => async () => {
+            closeActions();
+            await action();
+        };
+        const star = iconButton('star', '收藏', wrap(() => toggleFavorite(id)));
+        const add = iconButton('database', '添加到全局库', wrap(() => addToLibrary(id)));
+        const trash = iconButton('trash-can', '删除条目', wrap(() => removeEntry(id)));
+        trash.classList.add('wpt-destructive-icon');
+        const copy = iconButton('copy', '复制条目', wrap(() => copyEntry(id)));
+        const move = iconButton('folder-open', '移动到分组', wrap(() => manageGroups(id)));
+        const editProxy = nativeEdit ? iconButton('pencil', '编辑条目', wrap(() => nativeEdit.click())) : null;
+        const start = iconButton('flag', '设为分组开始', wrap(() => {
+            rangeStart = { id, name: lastPreset, character: getPM()?.activeCharacter?.id };
+            refresh();
+            notify('已标记起点，在末条的「⋯」里点「设为分组结束」。');
+        }));
+        const end = iconButton('flag-checkered', '设为分组结束', wrap(() => finishRange(id)));
+        start.classList.add('wpt-range-button');
+        end.classList.add('wpt-range-button');
+        start.append('分组开始');
+        end.append('分组结束');
+        const actions = element('span', { className: 'wpt-row-actions', hidden: true }, star, add, trash, copy, move, ...(editProxy ? [editProxy] : []), start, end);
+        return { actions, star, trash, start, end, editProxy };
+    }
+
+    function syncMenu(state, id) {
+        const pm = getPM();
+        const prompt = pm?.getPromptById(id);
+        state.trash.hidden = !prompt || !(pm.isPromptDeletionAllowed?.(prompt) ?? (!prompt.system_prompt && !prompt.marker));
+        state.end.disabled = !rangeStart || rangeStart.character !== pm?.activeCharacter?.id;
         state.start.setAttribute('aria-pressed', String(!state.end.disabled && rangeStart?.id === id));
-        const favorite = data.favorites.includes(id);
-        state.favorite.hidden = !favorite || openActions === state;
-        state.star.classList.toggle('wpt-starred', favorite);
-        setIconLabel(state.star, 'star', favorite ? '取消收藏' : '收藏');
+        state.star.classList.toggle('wpt-starred', state.isFavorite);
+        setIconLabel(state.star, 'star', state.isFavorite ? '取消收藏' : '收藏');
         if (state.editProxy) state.editProxy.hidden = !settings.promptEditInMenu;
     }
 
@@ -391,7 +479,7 @@ export function createPresetGroups(ctx, settings, getPM, openLibrary) {
         state.more.setAttribute('aria-expanded', String(show));
         state.controls.closest('li')?.classList.toggle('wpt-actions-open', show);
         if (show) state.favorite.hidden = true;
-        else state.favorite.hidden = !state.star.classList.contains('wpt-starred');
+        else state.favorite.hidden = !state.isFavorite;
     }
 
     function closeActions(restoreFocus = false) {
@@ -538,8 +626,8 @@ export function createPresetGroups(ctx, settings, getPM, openLibrary) {
         refresh();
     }
 
-    function renderFavorites(list, state, data, byId, term) {
-        const matches = data.favorites.filter(id => byId.has(id) && (!term || !byId.get(id).classList.contains('wpt-hidden')));
+    function renderFavorites(list, state, data, byId, searchMatches) {
+        const matches = data.favorites.filter(id => byId.has(id) && (!searchMatches || searchMatches.has(id)));
         if (!matches.length) {
             state.favorites?.remove();
             return;

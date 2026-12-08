@@ -1,5 +1,5 @@
 import { applyWorldLayoutDefaults, createWorldTools, worldDefaults } from './modules/world.js?v=1.3.0';
-import { createPresetTools, presetDefaults } from './modules/presets.js?v=1.3.0';
+import { createPresetTools, presetDefaults } from './modules/presets.js?v=1.3.1';
 import { button, element } from './modules/ui.js';
 
 const key = 'worldPresetToolkit';
@@ -101,19 +101,32 @@ function start() {
     }
 
     let frame = 0;
-    function schedule() {
+    let worldDirty = false;
+    let presetDirty = false;
+    function schedule(worldChanged = true, presetChanged = true) {
+        worldDirty ||= worldChanged;
+        presetDirty ||= presetChanged;
         if (frame) return;
         frame = requestAnimationFrame(() => {
             frame = 0;
-            update();
+            mountMenu();
+            if (worldDirty) world.update();
+            if (presetDirty) preset.update();
+            worldDirty = presetDirty = false;
         });
     }
 
     new MutationObserver(records => {
-        if (!document.getElementById(drawerId) || records.some(record => {
-            const target = record.target;
-            return target instanceof Element && target.closest('#completion_prompt_manager, #openai_settings, #world_popup_entries_list');
-        })) schedule();
+        let changedWorld = false;
+        let changedPreset = false;
+        for (const { target } of records) {
+            if (!(target instanceof Element)) continue;
+            if (!changedWorld && target.closest('#world_popup_entries_list')) changedWorld = true;
+            if (!changedPreset && target.closest('#completion_prompt_manager, #openai_settings')
+                && !target.closest('.wpt-row-extra, .wpt-group-header, .wpt-prompt-toolbar, .wpt-favorite-group')) changedPreset = true;
+            if (changedWorld && changedPreset) break;
+        }
+        if (changedWorld || changedPreset || !document.getElementById(drawerId)) schedule(changedWorld, changedPreset);
     }).observe(document.body, { childList: true, subtree: true });
 
     for (const type of ['APP_READY', 'SETTINGS_LOADED', 'OAI_PRESET_CHANGED_AFTER', 'CHAT_CHANGED']) {
