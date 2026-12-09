@@ -1,12 +1,30 @@
 import { button, element, select, text } from '../../../modules/ui.js';
 import { createGroup, deleteGroup, getThemeCatalog, moveThemes, renameGroup, setThemeGroupCollapsed } from '../features/theme-grouping.js';
 
+async function loadInstalledThemeNames() {
+  const { getRequestHeaders } = await import('/script.js');
+  const response = await fetch('/api/settings/get', {
+    method: 'POST',
+    headers: getRequestHeaders(),
+    body: '{}',
+    cache: 'no-cache',
+  });
+  if (!response.ok) throw new Error('读取 TT 主题失败（HTTP ' + response.status + '）');
+  const { themes } = await response.json();
+  if (!Array.isArray(themes)) throw new Error('TT 未返回已安装的主题列表');
+  return [...new Set(themes.map(theme => typeof theme?.name === 'string' ? theme.name.trim() : '').filter(Boolean))];
+}
+
 export function mountThemeLibrary(host) {
   if (host.dataset.mounted) {
     host.dispatchEvent(new Event('wpt-refresh-themes'));
     return;
   }
   const selected = new Set();
+  let installedNames = [];
+  let sourceRead = false;
+  let loading = false;
+  let loadError = '';
   const list = element('div', { className: 'wpt-stack' });
   const search = element('input', { type: 'search', className: 'text_pole', placeholder: '搜索美化主题', ariaLabel: '搜索美化主题' });
   const target = select([], '');
@@ -25,12 +43,14 @@ export function mountThemeLibrary(host) {
     }
   });
   const move = button('移动所选', () => {
-    if (!moveThemes(selected, target.value)) throw new Error('请选择主题和有效的目标分组。');
+    if (!moveThemes(selected, target.value, installedNames)) throw new Error('请选择主题和有效的目标分组。');
     selected.clear();
     render();
   });
   let visibleThemes = [];
   const selectionCount = element('span', { ariaLive: 'polite' });
+  const status = element('p', { className: 'wpt-theme-status', ariaLive: 'polite' });
+  const reload = button('刷新列表', refresh);
   const selectAll = button('全选当前结果', () => {
     for (const id of visibleThemes) selected.add(id);
     render();
@@ -44,9 +64,28 @@ export function mountThemeLibrary(host) {
     move.disabled = clear.disabled = !selected.size;
     selectAll.disabled = !visibleThemes.some(id => !selected.has(id));
   }
-  host.replaceChildren(element('div', { className: 'wpt-controls' }, search, add),
-    element('div', { className: 'wpt-controls' }, selectAll, clear, selectionCount),
-    element('div', { className: 'wpt-controls' }, target, move), list);
+  host.classList.add('wpt-theme-library');
+  host.replaceChildren(
+    element('div', { className: 'wpt-controls wpt-theme-toolbar' }, add, reload),
+    search,
+    element('div', { className: 'wpt-controls wpt-theme-toolbar' }, selectAll, clear, selectionCount),
+    element('div', { className: 'wpt-controls wpt-theme-toolbar' }, target, move), status, list);
+
+  async function refresh() {
+    if (loading) return;
+    loading = true;
+    loadError = '';
+    render();
+    try {
+      installedNames = await loadInstalledThemeNames();
+    } catch (error) {
+      loadError = error.message;
+    } finally {
+      sourceRead = true;
+      loading = false;
+      render();
+    }
+  }
   let watchedSource;
   const observer = new MutationObserver(() => { if (!host.closest('[hidden]')) render(); });
   function render() {
@@ -56,7 +95,9 @@ export function mountThemeLibrary(host) {
       if (source) observer.observe(source, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ['value', 'label'] });
       watchedSource = source;
     }
-    const { state, themes } = getThemeCatalog(source);
+    const { state, themes } = getThemeCatalog(source, installedNames);
+    status.textContent = loading ? '正在读取 TT 的主题列表…' :
+      (themes.size ? '已加载 ' + themes.size + ' 个主题' : loadError || 'TT 当前没有返回可管理的主题');
     const ordered = [...new Set([...state.order.filter(token => token.startsWith('g:')).map(token => token.slice(2)), ...Object.keys(state.groups)])]
       .filter(name => Object.hasOwn(state.groups, name));
     const old = target.value;
@@ -110,12 +151,15 @@ export function mountThemeLibrary(host) {
       }
       cards.push(card);
     }
-    if (!themes.size) cards.unshift(text('暂未读取到已安装的主题。'));
+    if (query && !cards.length && themes.size) cards.push(text('没有匹配的主题'));
     list.replaceChildren(...cards);
     updateSelection();
   }
   search.addEventListener('input', render);
-  host.addEventListener('wpt-refresh-themes', render);
+  host.addEventListener('wpt-refresh-themes', () => {
+    render();
+    if (!sourceRead || !getThemeCatalog(watchedSource, installedNames).themes.size) void refresh();
+  });
   const settingsPanel = document.getElementById('user-settings-block');
   if (settingsPanel) {
     new MutationObserver(() => {
@@ -123,6 +167,6 @@ export function mountThemeLibrary(host) {
     }).observe(settingsPanel, { childList: true, subtree: true });
   }
   document.addEventListener('wpt-theme-groups-changed', () => { if (host.isConnected && !host.closest('[hidden]')) render(); });
-  render();
   host.dataset.mounted = 'true';
+  void refresh();
 }

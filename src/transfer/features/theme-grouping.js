@@ -130,7 +130,7 @@ function sanitizeThemeLabel(raw) {
     .trim();
 }
 
-function getThemesOptionMaps(selectEl) {
+function getThemesOptionMaps(selectEl, installedNames = []) {
   const valueToText = new Map();
   const textToValue = new Map();
 
@@ -143,6 +143,11 @@ function getThemesOptionMaps(selectEl) {
     if (!textToValue.has(text)) {
       textToValue.set(text, value);
     }
+  }
+  for (const name of installedNames) {
+    if (valueToText.has(name) || textToValue.has(name)) continue;
+    valueToText.set(name, name);
+    textToValue.set(name, name);
   }
 
   return { valueToText, textToValue };
@@ -311,15 +316,14 @@ function saveThemeGroupState(state) {
   document.dispatchEvent(new Event('wpt-theme-groups-changed'));
 }
 
-export function getThemeCatalog(select) {
-  const maps = getThemesOptionMaps(select);
-  const { state, changed } = normalizeThemeGroupState(loadThemeGroupState(), { maps });
-  if (changed) saveThemeGroupState(state);
+export function getThemeCatalog(select, installedNames) {
+  const maps = getThemesOptionMaps(select, installedNames);
+  const { state } = normalizeThemeGroupState(loadThemeGroupState(), { maps });
   return { state, themes: maps.valueToText };
 }
 
-export function moveThemes(values, target) {
-  const maps = getThemesOptionMaps(document.getElementById('themes'));
+export function moveThemes(values, target, installedNames) {
+  const maps = getThemesOptionMaps(document.getElementById('themes'), installedNames);
   const { state } = normalizeThemeGroupState(loadThemeGroupState(), { maps });
   const moved = new Set([...values].map(value => normalizeThemeKey(value, { maps })).filter(Boolean));
   if (!moved.size || (target && !Object.hasOwn(state.groups, target))) return false;

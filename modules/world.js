@@ -59,12 +59,23 @@ export function createWorldTools(settings) {
     const customOrder = () => document.querySelector('#world_info_sort_order option:checked')?.dataset.rule === 'custom';
     const inSearch = () => [...document.querySelectorAll('#world_info_search, #world_popup_search')].some(input => input.value.trim());
 
+    function enableDepthInput(input) {
+        input.disabled = false;
+        input.style.removeProperty('visibility');
+        if (!input.placeholder) input.placeholder = '4';
+    }
+
     function update() {
         const list = document.getElementById('world_popup_entries_list');
         if (!list) return;
         if (!attached.has(list)) {
             attached.add(list);
             mountWorldReplace(list);
+            const $ = globalThis.jQuery ?? globalThis.$;
+            $(list).on('input.wptDepth change.wptDepth', 'select[name="position"]', function () {
+                const depth = this.closest('.WIEnteryHeaderControls')?.querySelector('input[name="depth"]');
+                if (depth) enableDepthInput(depth);
+            });
             mountDrag(list, '.world_entry', () => ({
                 mode: settings.worldDrag, handleOnly: true, autoScroll: settings.worldAutoScroll,
                 edge: settings.worldEdge, minSpeed: settings.worldMinSpeed, speed: settings.worldSpeed,
@@ -73,10 +84,9 @@ export function createWorldTools(settings) {
         layoutWorldCards(list, mobile.matches);
         list.classList.toggle('wpt-world-line', settings.worldDrag === 'line' && customOrder());
         styleSortable(list, customOrder() ? settings.worldDrag : 'off', settings.worldClone, settings.worldAppend);
-        for (const field of list.querySelectorAll('input[name="depth"]:is([placeholder=""], :not([placeholder]))')) {
-            // The host uses depth 4 when an imported entry omits the field. Keep the stored value intact.
-            if (!field.placeholder) field.placeholder = '4';
-        }
+        // TT hides and disables the value outside at-depth positions. The existing input
+        // handler also accepts and saves a depth for use when the position is changed later.
+        for (const field of list.querySelectorAll('input[name="depth"]')) enableDepthInput(field);
 
         const mask = settings.slimWorld ? fields.filter(([id]) => settings[`worldHide_${id}`]) : [];
         const signature = mask.map(([id]) => id).join(',');

@@ -208,10 +208,13 @@
     .wpt-range-menu { background: rgb(from var(--SmartThemeBlurTintColor, Canvas) r g b); color: var(--SmartThemeBodyColor, CanvasText); }
 }
 .wpt-range-menu button { width: 100%; justify-content: flex-start; text-align: start; border: 0; background: transparent; box-shadow: none; }
-#world_popup_entries_list .world_entry input[name="depth"]:disabled { visibility: visible !important; }
 #completion_prompt_manager #completion_prompt_manager_list .prompt_manager_prompt_controls :is(.prompt-manager-detach-action, .fa-chain-broken, .fa-link-slash, .fa-unlink) { display: none !important; }
 #world_popup_entries_list .world_entry .wpt-hidden { display: none !important; }
 .wpt-world-settings .wpt-grid { grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr)); gap: 10px 14px; }
+.wpt-theme-library > input[type="search"] { display: block; width: 100%; box-sizing: border-box; }
+.wpt-theme-library .wpt-theme-toolbar { display: flex; flex-wrap: wrap; gap: 6px; }
+.wpt-theme-library .wpt-theme-toolbar > button { display: inline-flex; align-items: center; min-height: 28px; }
+.wpt-theme-status { margin: 5px 0; font-size: .9em; }
 #world_popup_entries_list .WIEntryTitleAndStatus { min-width: 0; column-gap: .65rem; }
 #world_popup_entries_list .WIEntryTitleAndStatus > :has([name="comment"]) { flex: 1 1 0; min-width: 0; }
 #world_popup_entries_list textarea[name="comment"] { width: 100%; min-width: 0; box-sizing: border-box; white-space: pre-wrap; overflow-wrap: anywhere; overflow-x: hidden; }
@@ -237,15 +240,16 @@
     #world_popup_entries_list .wi-card-entry:has(.wpt-world-card) { padding-block: 10px; }
     .wpt-world-settings .wpt-grid { grid-template-columns: 1fr; }
     #world_popup_entries_list .wpt-world-card {
-        display: grid; grid-template-columns: minmax(0, 1fr) 46px 20px; column-gap: 8px; row-gap: 0;
+        display: grid; grid-template-columns: minmax(0, 1fr) 46px 20px; gap: 5px 8px;
         align-items: center; width: 100%; box-sizing: border-box;
     }
     #world_popup_entries_list .wpt-world-card :is(.world_entry_thin_controls, .world_entry_thin_controls > .flex-container, .WIEntryTitleAndStatus, .WIEnteryHeaderControls) { display: contents; }
     #world_popup_entries_list .wpt-world-card .WIEntryTitleAndStatus > .flex-container { grid-area: 1 / 1; width: 100%; min-width: 0; }
     #world_popup_entries_list .wpt-world-card textarea[name="comment"] {
-        font-size: 14px; line-height: 20px; padding: 6px; margin: 0; height: 34px; min-height: 34px;
+        field-sizing: fixed; font-size: 14px; line-height: 18px; white-space: nowrap; overflow: hidden; resize: none;
+        padding: 2px 6px !important; margin: 0 !important; height: 24px !important; min-height: 24px !important; max-height: 24px !important;
     }
-    #world_popup_entries_list .wpt-world-card [name="entryStateSelector"] { grid-area: 1 / 2; width: 46px; height: 34px; margin: 0; padding: 0; text-indent: 5px; }
+    #world_popup_entries_list .wpt-world-card [name="entryStateSelector"] { grid-area: 1 / 2; width: 46px; height: 24px; min-height: 24px; margin: 0; padding: 0; text-indent: 5px; }
     #world_popup_entries_list .wpt-world-card > .drag-handle { grid-area: 1 / 3; justify-self: center; }
     #world_popup_entries_list .wpt-world-card [name="PositionBlock"] { grid-area: 2 / 1; }
     #world_popup_entries_list .wpt-world-card .world_entry_form_control:has(> [name="depth"]) { grid-area: 2 / 2; }
@@ -257,9 +261,9 @@
         display: block; font-size: 11px; line-height: 1.25; margin: 0; white-space: nowrap;
     }
     #world_popup_entries_list .wpt-world-card .world_entry_form_control > :is(input, select) {
-        width: 100%; min-width: 0; max-width: none; height: 28px; margin: 0; font-size: 12px; box-sizing: border-box;
+        width: 100% !important; min-width: 0; max-width: none; height: 28px; margin: 0; font-size: 12px; box-sizing: border-box;
     }
-    #world_popup_entries_list .wpt-world-footer { grid-area: 3 / 1 / 4 / -1; display: flex; align-items: end; gap: min(2vw, 8px); margin-top: 10px; }
+    #world_popup_entries_list .wpt-world-footer { grid-area: 3 / 1 / 4 / -1; display: flex; align-items: end; gap: min(2vw, 8px); margin: 0; }
     #world_popup_entries_list .wpt-world-footer .world_entry_form_control { flex: 0 1 66px; }
     #world_popup_entries_list .wpt-world-footer > .menu_button {
         flex: 0 1 28px; min-width: 20px; height: 28px; margin: 0; padding: 0; display: inline-grid; place-items: center;
