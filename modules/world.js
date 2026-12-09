@@ -1,4 +1,6 @@
 import { mountDrag, styleSortable } from './drag.js';
+import { layoutWorldCards } from './world-mobile.js';
+import { mountWorldReplace } from './world-replace.js';
 import { element, section, setting, text } from './ui.js';
 
 const fields = [
@@ -51,6 +53,8 @@ export function createWorldTools(settings) {
     const attached = new WeakSet();
     const marked = new Set();
     let lastSlim = '';
+    const mobile = window.matchMedia('(max-width: 768px)');
+    mobile.addEventListener('change', update);
 
     const customOrder = () => document.querySelector('#world_info_sort_order option:checked')?.dataset.rule === 'custom';
     const inSearch = () => [...document.querySelectorAll('#world_info_search, #world_popup_search')].some(input => input.value.trim());
@@ -60,11 +64,13 @@ export function createWorldTools(settings) {
         if (!list) return;
         if (!attached.has(list)) {
             attached.add(list);
+            mountWorldReplace(list);
             mountDrag(list, '.world_entry', () => ({
                 mode: settings.worldDrag, handleOnly: true, autoScroll: settings.worldAutoScroll,
                 edge: settings.worldEdge, minSpeed: settings.worldMinSpeed, speed: settings.worldSpeed,
             }), () => customOrder() && !inSearch());
         }
+        layoutWorldCards(list, mobile.matches);
         list.classList.toggle('wpt-world-line', settings.worldDrag === 'line' && customOrder());
         styleSortable(list, customOrder() ? settings.worldDrag : 'off', settings.worldClone, settings.worldAppend);
         for (const field of list.querySelectorAll('input[name="depth"]:is([placeholder=""], :not([placeholder]))')) {

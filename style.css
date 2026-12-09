@@ -215,23 +215,60 @@
 #world_popup_entries_list textarea[name="comment"] { width: 100%; min-width: 0; box-sizing: border-box; white-space: pre-wrap; overflow-wrap: anywhere; overflow-x: hidden; }
 #world_popup_entries_list .WIEntryTitleAndStatus > [name="entryStateSelector"] { flex: 0 0 auto; }
 
+.wpt-world-replace { width: 100%; margin: 6px 0; }
+.wpt-world-replace > .inline-drawer-header {
+    display: flex; align-items: center; justify-content: space-between; width: 100%;
+    font: inherit; color: inherit; padding: 6px 8px; cursor: pointer;
+}
+.wpt-world-replace-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; padding: 10px 6px; }
+.wpt-world-replace-grid > :is(input, button) { width: 100%; min-width: 0; margin: 0; }
+.wpt-world-replace-grid > label { display: flex; gap: 6px; align-items: center; }
+.wpt-world-replace-grid > output { grid-column: 1 / -1; }
+.wpt-world-replace-grid > output:empty { display: none; }
+
 @media (max-width: 768px) {
-    #world_popup_entries_list .world_entry_thin_controls > .inline-drawer-toggle {
-        background: transparent !important; box-shadow: none !important; text-shadow: none !important; filter: none !important;
-        border: 0 !important; padding: 0; align-self: center;
-    }
-    #world_popup_entries_list .world_entry_thin_controls > .inline-drawer-toggle:focus-visible { outline: 2px solid currentColor; }
-    #world_popup_entries_list .world_entry_thin_controls > .inline-drawer-toggle.fa-circle-chevron-down::before { content: '\f078'; }
-    #world_popup_entries_list .world_entry_thin_controls > .inline-drawer-toggle.fa-circle-chevron-up::before { content: '\f077'; }
+    #world_popup > .flex-container:has(> #world_editor_select) { flex-wrap: wrap; column-gap: 8px; row-gap: 7px; margin-top: 20px; }
+    #world_popup > .flex-container > #world_editor_select + .select2-container { order: -1; flex: 0 0 100%; min-width: 0; width: 100% !important; }
+    #world_editor_select + .select2-container .select2-selection--single { display: flex; align-items: center; min-height: 2.25em; }
+    #world_editor_select + .select2-container .select2-selection__rendered { min-width: 0; flex: 1; padding-right: 28px; }
+    #world_popup_entries_list .world_entry:has(.wpt-world-card) { margin-top: 15px; }
+    #world_popup_entries_list .wi-card-entry:has(.wpt-world-card) { padding-block: 10px; }
     .wpt-world-settings .wpt-grid { grid-template-columns: 1fr; }
-    #world_popup_entries_list .inline-drawer-header:has(> .world_entry_thin_controls) { display: grid; grid-template-columns: auto minmax(0, 1fr) repeat(3, auto); align-items: center; }
-    #world_popup_entries_list .inline-drawer-header > .world_entry_thin_controls { grid-column: 2 / -1; min-width: 0; }
-    #world_popup_entries_list .inline-drawer-header > .move_entry_button { grid-column: 3; }
-    #world_popup_entries_list .inline-drawer-header > .duplicate_entry_button { grid-column: 4; }
-    #world_popup_entries_list .inline-drawer-header > .delete_entry_button { grid-column: 5; }
-    #world_popup_entries_list .world_entry_thin_controls > .flex-container:has(> .WIEntryTitleAndStatus) { flex: 1 1 0; min-width: 0; flex-wrap: wrap; }
-    #world_popup_entries_list .WIEntryTitleAndStatus { flex: 1 1 100%; flex-wrap: nowrap; align-items: center; }
-    #world_popup_entries_list .WIEnteryHeaderControls { flex: 1 1 100%; min-width: 0; flex-wrap: wrap; }
+    #world_popup_entries_list .wpt-world-card {
+        display: grid; grid-template-columns: minmax(0, 1fr) 46px 20px; column-gap: 8px; row-gap: 0;
+        align-items: center; width: 100%; box-sizing: border-box;
+    }
+    #world_popup_entries_list .wpt-world-card :is(.world_entry_thin_controls, .world_entry_thin_controls > .flex-container, .WIEntryTitleAndStatus, .WIEnteryHeaderControls) { display: contents; }
+    #world_popup_entries_list .wpt-world-card .WIEntryTitleAndStatus > .flex-container { grid-area: 1 / 1; width: 100%; min-width: 0; }
+    #world_popup_entries_list .wpt-world-card textarea[name="comment"] {
+        font-size: 14px; line-height: 20px; padding: 6px; margin: 0; height: 34px; min-height: 34px;
+    }
+    #world_popup_entries_list .wpt-world-card [name="entryStateSelector"] { grid-area: 1 / 2; width: 46px; height: 34px; margin: 0; padding: 0; text-indent: 5px; }
+    #world_popup_entries_list .wpt-world-card > .drag-handle { grid-area: 1 / 3; justify-self: center; }
+    #world_popup_entries_list .wpt-world-card [name="PositionBlock"] { grid-area: 2 / 1; }
+    #world_popup_entries_list .wpt-world-card .world_entry_form_control:has(> [name="depth"]) { grid-area: 2 / 2; }
+    #world_popup_entries_list .wpt-world-card .killSwitch { grid-area: 2 / 3; align-self: end; justify-self: center; line-height: 28px; }
+    #world_popup_entries_list .wpt-world-card .world_entry_form_control {
+        display: flex; flex-flow: column nowrap; align-items: stretch; justify-content: end; min-width: 0; gap: 0;
+    }
+    #world_popup_entries_list .wpt-world-card .world_entry_form_control > label {
+        display: block; font-size: 11px; line-height: 1.25; margin: 0; white-space: nowrap;
+    }
+    #world_popup_entries_list .wpt-world-card .world_entry_form_control > :is(input, select) {
+        width: 100%; min-width: 0; max-width: none; height: 28px; margin: 0; font-size: 12px; box-sizing: border-box;
+    }
+    #world_popup_entries_list .wpt-world-footer { grid-area: 3 / 1 / 4 / -1; display: flex; align-items: end; gap: min(2vw, 8px); margin-top: 10px; }
+    #world_popup_entries_list .wpt-world-footer .world_entry_form_control { flex: 0 1 66px; }
+    #world_popup_entries_list .wpt-world-footer > .menu_button {
+        flex: 0 1 28px; min-width: 20px; height: 28px; margin: 0; padding: 0; display: inline-grid; place-items: center;
+    }
+    #world_popup_entries_list .wpt-world-footer > .inline-drawer-toggle {
+        display: inline-grid; place-items: center; flex: 0 0 28px; width: 28px !important; height: 28px !important;
+        margin: 0 0 0 auto !important; padding: 0 !important; box-sizing: border-box; border-radius: 9px;
+        border: 1px solid var(--SmartThemeBorderColor, currentColor); background-color: color-mix(in srgb, currentColor 12%, transparent);
+        font-size: 21px !important; line-height: 1; box-shadow: none !important; text-shadow: none !important; filter: none !important;
+    }
+    #world_popup_entries_list .wpt-world-footer > .inline-drawer-toggle::before { position: static; transform: none; line-height: 1; }
     .wpt-icon-button { width: 25px; }
     #preset-transfer-modal[data-pt-adapter] .preset-selection { display: flex; flex-direction: column; }
     #preset-transfer-modal[data-pt-adapter] .transfer-modal-content { padding-inline: 14px; }

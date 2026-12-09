@@ -5,7 +5,7 @@ import { loadWorldbookGroupState, normalizeWorldbookGroupState } from './worldbo
 import { bindSelect2AutoClose } from '../features/select2-auto-close.js';
 
 const openResultsObservers = new WeakMap();
-const lastRegroupAt = new WeakMap();
+const pendingRegroups = new WeakMap();
 const unshallowRefreshState = new WeakMap();
 const openDropdownShields = new WeakMap();
 const UI_STYLE_ID = 'pt-worldbook-grouping-ui-styles';
@@ -130,6 +130,8 @@ function ensureWorldEditorSelect2($select) {
   $select.select2({
     width: 'resolve',
     placeholder,
+    minimumResultsForSearch: 0,
+    searchInputPlaceholder: '搜索世界书…',
     allowClear: false,
     dropdownCssClass: WORLD_EDITOR_DROPDOWN_CLASS,
     dropdownParent,
@@ -146,7 +148,7 @@ function ensureGlobalWorldSelect2($select) {
   const dropdownParent = $select.closest('body');
   $select.select2({
     width: '100%',
-    placeholder: undefined,
+    placeholder: '搜索/选择全局世界书…',
     allowClear: false,
     closeOnSelect: false,
     dropdownParent,
@@ -164,6 +166,7 @@ function getOpenSelect2ResultsRoot(selectEl) {
   const $ = getJQuery();
   const $select = $(selectEl);
   const instance = $select.data('select2');
+  if (instance?.results?.$results?.length) return instance.results.$results;
   const $dropdown = instance?.$dropdown ? $(instance.$dropdown) : $('.select2-container--open .select2-dropdown').first();
   if (!$dropdown?.length) return null;
   return $dropdown.find('.select2-results__options').first();
@@ -262,10 +265,11 @@ function uninstallOpenDropdownInteractionShield(selectEl) {
   openDropdownShields.delete(selectEl);
 }
 
-function getSelect2SearchValue() {
+function getSelect2SearchValue(selectEl) {
   const $ = getJQuery();
-  const $input = $('.select2-container--open .select2-search__field').first();
-  return String($input.val() ?? '').trim();
+  const instance = $(selectEl).data('select2');
+  const $input = selectEl.multiple ? instance?.selection?.$search : instance?.dropdown?.$search;
+  return String($input?.val() ?? '').trim();
 }
 
 async function regroupOpenSelect2Results(selectEl) {
@@ -273,16 +277,15 @@ async function regroupOpenSelect2Results(selectEl) {
   const $results = getOpenSelect2ResultsRoot(selectEl);
   if (!$results?.length) return;
 
-  const now = Date.now();
-  const last = lastRegroupAt.get(selectEl) ?? 0;
-  if (now - last < 40) return;
-  lastRegroupAt.set(selectEl, now);
+  const request = Symbol();
+  pendingRegroups.set(selectEl, request);
 
   applyThemeVarsToElement($results[0]);
 
   const boundSet = await computeCharacterLinkedWorldbooks();
+  if (pendingRegroups.get(selectEl) !== request || !$results[0].isConnected || !$(selectEl).data('select2')?.isOpen()) return;
   const state = getOrCreateCollapseState(selectEl);
-  const searchValue = getSelect2SearchValue();
+  const searchValue = getSelect2SearchValue(selectEl);
   const forceExpandAll = searchValue.length > 0;
 
   // In `lazyLoadCharacters` mode, the character list is shallow and doesn't include `extensions.world`.
@@ -579,7 +582,7 @@ async function regroupOpenSelect2Results(selectEl) {
       const level = String($group.attr('data-pt-level') ?? '');
       const groupKey = String($group.attr('data-pt-group') ?? '');
       if (!level || !groupKey) return;
-      if (getSelect2SearchValue()) return;
+      if (getSelect2SearchValue(selectEl)) return;
       if (String($group.attr('data-pt-collapsible') ?? '') !== '1') return;
 
       const nextExpanded = !$group.hasClass('is-expanded');
@@ -730,33 +733,26 @@ async function tryInit() {
 
   try {
     const { $globalWorldSelect, $worldEditorSelect } = findWorldbookSelects();
-    if (!$globalWorldSelect.length || !$worldEditorSelect.length) return false;
-
     injectWorldbookGroupingUiStyles();
-
-    applyThemeVarsToElement($globalWorldSelect[0]);
-    applyThemeVarsToElement($worldEditorSelect[0]);
-
-    const globalOk = ensureGlobalWorldSelect2($globalWorldSelect);
-    const editorOk = ensureWorldEditorSelect2($worldEditorSelect);
-    if (!globalOk || !editorOk) return false;
-
-    installSelect2GroupingHandlers($globalWorldSelect[0]);
-    installSelect2GroupingHandlers($worldEditorSelect[0]);
+    for (const [$select, ensure] of [[$globalWorldSelect, ensureGlobalWorldSelect2], [$worldEditorSelect, ensureWorldEditorSelect2]]) {
+      if ($select.length && ensure($select)) installSelect2GroupingHandlers($select[0]);
+    }
 
     // 绑定滚动自动关闭逻辑
     bindSelect2AutoClose('world_popup');
     bindSelect2AutoClose('WIMultiSelector');
 
-    return true;
+    return !!($globalWorldSelect.data('ptWorldbookGroupingBound') && $worldEditorSelect.data('ptWorldbookGroupingBound'));
   } catch {
     return false;
   }
 }
 
 export function initWorldbookGroupingUi() {
-  if (enabled) return;
+  if (enabled) { void tryInit(); return; }
   enabled = true;
+  document.addEventListener('pointerdown', ensureWorldSelectorOnInteraction, true);
+  document.addEventListener('focusin', ensureWorldSelectorOnInteraction, true);
 
   const attempt = async () => {
     if (!enabled) return;
@@ -768,8 +764,14 @@ export function initWorldbookGroupingUi() {
   void attempt();
 }
 
+function ensureWorldSelectorOnInteraction(event) {
+  if (event.target.closest?.('#world_editor_select, #world_info, #world_editor_select + .select2, #world_info + .select2')) void tryInit();
+}
+
 export function destroyWorldbookGroupingUi() {
   enabled = false;
+  document.removeEventListener('pointerdown', ensureWorldSelectorOnInteraction, true);
+  document.removeEventListener('focusin', ensureWorldSelectorOnInteraction, true);
   if (retryTimer) {
     clearTimeout(retryTimer);
     retryTimer = null;

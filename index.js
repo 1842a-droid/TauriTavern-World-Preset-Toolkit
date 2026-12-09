@@ -1,5 +1,5 @@
-import { applyWorldLayoutDefaults, createWorldTools, worldDefaults } from './modules/world.js?v=1.4.0';
-import { createPresetTools, presetDefaults } from './modules/presets.js?v=1.4.0';
+import { applyWorldLayoutDefaults, createWorldTools, worldDefaults } from './modules/world.js?v=1.5.0';
+import { createPresetTools, presetDefaults } from './modules/presets.js?v=1.5.0';
 import { button, element } from './modules/ui.js';
 
 const key = 'worldPresetToolkit';
@@ -9,9 +9,9 @@ let transferModule;
 
 function getTransfer() {
     if (!transferModule) {
-        const link = element('link', { rel: 'stylesheet', href: new URL('./modules/transfer.bundle.css?v=1.4.0', import.meta.url).href });
+        const link = element('link', { rel: 'stylesheet', href: new URL('./modules/transfer.bundle.css?v=1.5.0', import.meta.url).href });
         document.head.append(link);
-        transferModule = import('./modules/transfer.bundle.js?v=1.4.0').catch(error => {
+        transferModule = import('./modules/transfer.bundle.js?v=1.5.0').catch(error => {
             link.remove();
             transferModule = null;
             throw error;
@@ -38,6 +38,8 @@ function start() {
     }
     const world = createWorldTools(settings);
     const preset = createPresetTools(ctx, settings);
+    const attachWorldSelectors = () => getTransfer().then(module => module.initializeWorldbookSelectors())
+        .catch(error => console.error('[世界书与预设工具箱] 世界书选择框初始化失败', error));
     const save = () => {
         ctx.saveSettingsDebounced();
         update();
@@ -135,9 +137,11 @@ function start() {
     new MutationObserver(records => {
         let changedWorld = false;
         let changedPreset = false;
-        for (const { target } of records) {
+        for (const { target, addedNodes } of records) {
             if (!(target instanceof Element)) continue;
             if (!changedWorld && target.closest('#world_popup_entries_list')) changedWorld = true;
+            if (!changedWorld && target.closest('#WorldInfo, #world_popup') && [...addedNodes].some(node => node.nodeType === 1 &&
+                (node.id === 'world_popup_entries_list' || node.querySelector('#world_popup_entries_list')))) changedWorld = true;
             if (!changedPreset && target.closest('#completion_prompt_manager, #openai_settings')
                 && !target.closest('.wpt-row-extra, .wpt-group-header, .wpt-prompt-toolbar, .wpt-favorite-group')) changedPreset = true;
             if (changedWorld && changedPreset) break;
@@ -149,6 +153,7 @@ function start() {
         const event = ctx.eventTypes?.[type];
         if (event) ctx.eventSource.on(event, () => {
             schedule();
+            if (type === 'APP_READY' || type === 'SETTINGS_LOADED') void attachWorldSelectors();
             if (type === 'APP_READY') void removeLegacyWorldbookShortcut().catch(error => console.warn('[世界书与预设工具箱] 旧快捷回复清理失败', error));
             if (type === 'APP_READY' && ctx.getPresetManager?.('openai')) {
                 if (!transferTab) {
@@ -160,6 +165,7 @@ function start() {
         });
     }
     update();
+    void attachWorldSelectors();
     return true;
 }
 
