@@ -131,21 +131,19 @@ function sanitizeThemeLabel(raw) {
 }
 
 function getThemesOptionMaps(selectEl) {
-  const $ = getJQuery();
-  const $select = $(selectEl);
   const valueToText = new Map();
   const textToValue = new Map();
 
-  $select.find('option').each((_, opt) => {
-    const value = String($(opt).val() ?? '').trim();
-    const text = String($(opt).text() ?? '').trim();
-    if (!value || !text) return;
+  for (const opt of selectEl?.options ?? []) {
+    const value = opt.value.trim();
+    if (!value) continue;
+    const text = opt.label.trim() || opt.text.trim() || value;
 
     valueToText.set(value, text);
     if (!textToValue.has(text)) {
       textToValue.set(text, value);
     }
-  });
+  }
 
   return { valueToText, textToValue };
 }
@@ -321,8 +319,9 @@ export function getThemeCatalog(select) {
 }
 
 export function moveThemes(values, target) {
-  const state = loadThemeGroupState();
-  const moved = new Set(values);
+  const maps = getThemesOptionMaps(document.getElementById('themes'));
+  const { state } = normalizeThemeGroupState(loadThemeGroupState(), { maps });
+  const moved = new Set([...values].map(value => normalizeThemeKey(value, { maps })).filter(Boolean));
   if (!moved.size || (target && !Object.hasOwn(state.groups, target))) return false;
   for (const name of Object.keys(state.groups)) state.groups[name] = state.groups[name].filter(value => !moved.has(value));
   state.order = state.order.filter(token => !token.startsWith('t:') || !moved.has(token.slice(2)));
@@ -672,11 +671,9 @@ async function regroupOpenSelect2Results(selectEl) {
 
     $results.empty().append(fragment);
 
-    $results.on('mousedown.pt-theme-grouping mouseup.pt-theme-grouping touchstart.pt-theme-grouping touchend.pt-theme-grouping pointerdown.pt-theme-grouping pointerup.pt-theme-grouping', '.pt-theme-batch-toggle', function(e) {
-      e.preventDefault();
+    // Intercept at the checkbox before Select2's delegated option selection.
+    $results.find('.pt-theme-batch-toggle').on('mousedown mouseup pointerdown pointerup touchstart touchend', function(e) {
       e.stopPropagation();
-      e.stopImmediatePropagation();
-      return false;
     });
 
     $results.on('click.pt-theme-grouping', '.pt-theme-batch-toggle', function(e) {

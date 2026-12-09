@@ -3,10 +3,13 @@ import { notify } from '../core/notify.js';
 import {
   addWorldbookEntryGrouping,
   getAllWorldbookEntryGroupings,
+  moveWorldbookEntryGrouping,
   removeWorldbookEntryGrouping,
   updateWorldbookEntryGrouping,
 } from '../features/worldbook-entry-grouping.js';
 import { CommonStyles } from '../styles/common-styles.js';
+import { getWorldInfoModule } from '../core/worldbook-api.js';
+import { element, select } from '../../../modules/ui.js';
 
 const tempMarks = { start: null, end: null };
 
@@ -102,6 +105,7 @@ function computeSignature(worldbookName, orderedUids, groupings) {
       g?.name ?? '',
       g?.startUid ?? '',
       g?.endUid ?? '',
+      g.memberUids.join(','),
       g?.mode ?? '',
       g?.unresolved ? '1' : '0',
       typeof g?.legacyStartIndex === 'number' ? String(g.legacyStartIndex) : '',
@@ -123,8 +127,8 @@ function cleanupGroupingUi($list) {
 
 function applyGroupVisibility($list, groupId, isExpanded) {
   if (!$list?.length) return;
-  $list.find(`.world_entry[data-pt-wi-group="${groupId}"]`).each(function () {
-    this.style.display = isExpanded ? '' : 'none';
+  $list.find('.world_entry[data-pt-wi-group]').each(function () {
+    if (this.dataset.ptWiGroup === groupId) this.style.display = isExpanded ? '' : 'none';
   });
 }
 
@@ -164,18 +168,21 @@ async function applyGroupingToList() {
   }
 
   const orderedUids = getOrderedUidsFromList();
-  if (!orderedUids.length) {
-    cleanupGroupingUi($list);
-    return;
-  }
-
   isApplyingGrouping = true;
   try {
     applyThemeVarsToContainer($list);
 
-    const groupings = await getAllWorldbookEntryGroupings(worldbookName, orderedUids);
+    const searching = document.getElementById('world_info_search')?.value.trim();
+    const groupings = await getAllWorldbookEntryGroupings(worldbookName, searching ? [] : orderedUids);
+    if (!enabled || worldbookName !== getCurrentWorldbookName() || orderedUids.join(',') !== getOrderedUidsFromList().join(',')) {
+      queueApplyGrouping();
+      return;
+    }
     const signature = computeSignature(worldbookName, orderedUids, groupings);
-    if (signature === lastAppliedSignature && lastAppliedListNode === $list[0]) return;
+    const visible = new Set(orderedUids);
+    const visibleGroups = groupings.filter(group => !group.memberUids.length || group.memberUids.some(uid => visible.has(uid)));
+    if (signature === lastAppliedSignature && lastAppliedListNode === $list[0] &&
+        $list.find('.pt-wi-entry-group-header').length === visibleGroups.length) return;
     lastAppliedSignature = signature;
     lastAppliedListNode = $list[0];
 
@@ -188,25 +195,11 @@ async function applyGroupingToList() {
       uidToEl.set(uid, this);
     });
 
-    for (let i = 0; i < groupings.length; i++) {
-      const grouping = groupings[i];
-      const groupId = String(grouping?.id ?? '').trim() || `pt-wi-eg-${i}`;
-      const startUid = String(grouping?.startUid ?? '').trim();
-      const endUid = String(grouping?.endUid ?? '').trim();
-      if (!startUid || !endUid) continue;
-
-      const startIndex = orderedUids.indexOf(startUid);
-      const endIndex = orderedUids.indexOf(endUid);
-      if (startIndex === -1 || endIndex === -1) continue;
-
-      const start = Math.min(startIndex, endIndex);
-      const end = Math.max(startIndex, endIndex);
-      const memberUids = orderedUids.slice(start, end + 1);
-      if (!memberUids.length) continue;
-
-      const firstUid = memberUids[0];
-      const firstEl = uidToEl.get(firstUid);
-      if (!firstEl) continue;
+    for (const grouping of visibleGroups) {
+      const groupId = grouping.id;
+      const members = new Set(grouping.memberUids);
+      const memberUids = orderedUids.filter(uid => members.has(uid));
+      const firstEl = uidToEl.get(memberUids[0]);
 
       for (const uid of memberUids) {
         const el = uidToEl.get(uid);
@@ -222,6 +215,9 @@ async function applyGroupingToList() {
           <span class="pt-entry-group-toggle" aria-hidden="true"></span>
           <span class="pt-entry-group-name"></span>
           <span class="pt-entry-group-count"></span>
+          <button type="button" class="menu_button pt-icon-btn wpt-world-group-move" title="整组移动到另一世界书" aria-label="整组移动到另一世界书">
+            <i class="fa-solid fa-right-left"></i>
+          </button>
           <button type="button" class="menu_button pt-icon-btn pt-entry-group-edit-btn" title="编辑分组" aria-label="编辑分组">
             <span title="edit" class="fa-solid fa-pencil"></span>
           </button>
@@ -232,13 +228,34 @@ async function applyGroupingToList() {
       `);
 
       $header.find('.pt-entry-group-name').text(grouping?.name || '分组');
-      $header.find('.pt-entry-group-count').text(String(memberUids.length));
+      $header.find('.pt-entry-group-count').text(String(members.size));
 
-      $header
-        .data('group-index', i)
-        .attr('data-pt-wi-group', groupId);
+      $header.attr('data-pt-wi-group', groupId);
 
-      $(firstEl).before($header);
+      if (firstEl) $(firstEl).before($header);
+      else $list.append($header);
+      $header.find('.wpt-world-group-move').prop('disabled', !members.size).on('click', async function () {
+        if (this.disabled) return;
+        this.disabled = true;
+        try {
+          const { world_names } = await getWorldInfoModule();
+          const choices = world_names.filter(name => name !== worldbookName);
+          if (!choices.length) throw new Error('没有其他可用的世界书');
+          const target = select([['', '请选择目标世界书'], ...choices.map(name => [name, name])], '');
+          const { Popup, POPUP_RESULT } = await import('/scripts/popup.js');
+          const content = element('div', {},
+            element('h3', { textContent: '整组移动' }),
+            element('p', { textContent: '将「' + grouping.name + '」及其中 ' + members.size + ' 个条目移到目标世界书' }),
+            target);
+          if (await Popup.show.confirm('', content) !== POPUP_RESULT.AFFIRMATIVE || !target.value) return;
+          const count = await moveWorldbookEntryGrouping(worldbookName, target.value, groupId);
+          notify.success('已移动分组及 ' + count + ' 个条目');
+        } catch (error) {
+          notify.error(error.message, undefined, { escapeHtml: true });
+        } finally {
+          this.disabled = false;
+        }
+      });
 
       applyGroupVisibility($list, groupId, shouldExpand);
 
@@ -256,30 +273,33 @@ async function applyGroupingToList() {
         e.stopPropagation();
         showInputDialog('请输入分组名称', grouping?.name || '分组', async (newName) => {
           if (String(newName ?? '') === String(grouping?.name ?? '')) return;
-          await updateWorldbookEntryGrouping(
-            worldbookName,
-            i,
-            grouping?.startUid,
-            grouping?.endUid,
-            newName,
-            getOrderedUidsFromList(),
-          );
-          setTimeout(() => queueApplyGrouping(), 200);
-          notify.success('分组名称已更新');
+          try {
+            await updateWorldbookEntryGrouping(worldbookName, groupId, newName);
+            queueApplyGrouping();
+            notify.success('分组名称已更新');
+          } catch (error) {
+            notify.error(error.message, undefined, { escapeHtml: true });
+          }
         });
       });
 
       $header.find('.pt-entry-group-clear-btn').on('click', async (e) => {
         e.stopPropagation();
         if (!confirm('确定要取消这个分组吗？')) return;
-        await removeWorldbookEntryGrouping(worldbookName, i, getOrderedUidsFromList());
-        resetTempMarks();
-        setTimeout(() => queueApplyGrouping(), 200);
-        notify.success('分组已取消');
+        try {
+          await removeWorldbookEntryGrouping(worldbookName, groupId);
+          resetTempMarks();
+          queueApplyGrouping();
+          notify.success('分组已取消');
+        } catch (error) {
+          notify.error(error.message, undefined, { escapeHtml: true });
+        }
       });
     }
 
     bindTripleClickEvents();
+  } catch (error) {
+    console.warn('读取世界书分组失败', error);
   } finally {
     isApplyingGrouping = false;
   }
@@ -447,16 +467,15 @@ function showGroupingMenu($item, x, y) {
           return;
         }
 
-        await addWorldbookEntryGrouping(
-          worldbookName,
-          tempMarks.start,
-          tempMarks.end,
-          groupName,
-          orderedUids,
-        );
-        resetTempMarks();
-        setTimeout(() => queueApplyGrouping(), 200);
-        notify.success('分组已创建');
+        try {
+          await addWorldbookEntryGrouping(worldbookName, tempMarks.start, tempMarks.end, groupName, orderedUids);
+          queueApplyGrouping();
+          notify.success('分组已创建');
+        } catch (error) {
+          notify.error(error.message, undefined, { escapeHtml: true });
+        } finally {
+          resetTempMarks();
+        }
       });
     } else {
       notify.info(`已标记分组${isStart ? '开始' : '结束'}，请继续标记分组${isStart ? '结束' : '开始'}`);

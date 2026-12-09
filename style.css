@@ -188,6 +188,7 @@
 #completion_prompt_manager #completion_prompt_manager_list.wpt-group-view > li.wpt-actions-open > span:has(> .prompt_manager_prompt_controls) {
     grid-column: 2 / 4;
     min-width: 0;
+    justify-self: end;
 }
 #completion_prompt_manager #completion_prompt_manager_list.wpt-group-view > li.wpt-actions-open .prompt_manager_prompt_controls,
 #completion_prompt_manager #completion_prompt_manager_list.wpt-group-view > li.wpt-actions-open :is(.wpt-row-actions, .wpt-row-extra) {
@@ -195,10 +196,11 @@
     flex-wrap: nowrap;
     min-width: 0;
     max-width: 100%;
-    gap: 1px;
+    justify-content: flex-end;
+    gap: clamp(2px, 1vw, 8px);
 }
 #completion_prompt_manager .wpt-icon-button:disabled { opacity: .35; }
-#completion_prompt_manager #completion_prompt_manager_list.wpt-group-view > li.wpt-actions-open .wpt-icon-button { width: clamp(20px, 6vw, 30px); }
+#completion_prompt_manager #completion_prompt_manager_list.wpt-group-view > li.wpt-actions-open .wpt-icon-button { width: clamp(22px, 6.5vw, 30px); }
 #completion_prompt_manager_list.wpt-group-view > li[data-pm-identifier] { touch-action: manipulation; }
 .wpt-range-menu { position: fixed; z-index: 10005; display: grid; min-width: 9em; padding: 4px; border: 1px solid var(--SmartThemeBorderColor); border-radius: 8px; }
 .wpt-range-menu { background: Canvas; color: CanvasText; }

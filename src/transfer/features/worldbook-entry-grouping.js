@@ -1,273 +1,205 @@
 import { getWorldInfoModule } from '../core/worldbook-api.js';
+import { getFreeWorldEntryUid } from '../core/worldbook-data-pure.js';
+import { generateUUID } from '../core/utils.js';
 
-const DEFAULT_GROUP_NAME = '分组';
-const DEFAULT_MODE = 'inclusive';
+function orderByDisplayIndex(data) {
+  return Object.values(data.entries).filter(Boolean)
+    .sort((a, b) => (a.displayIndex ?? a.uid) - (b.displayIndex ?? b.uid))
+    .map(entry => String(entry.uid));
+}
 
-function createGroupId() {
+function membersBetween(order, start, end) {
+  const a = order.indexOf(String(start));
+  const b = order.indexOf(String(end));
+  return a < 0 || b < 0 ? [] : order.slice(Math.min(a, b), Math.max(a, b) + 1);
+}
+
+function rawGroupings(data) {
+  const groups = data.extensions?.presetTransfer?.worldbookEntryGrouping;
+  return Array.isArray(groups) ? groups : [];
+}
+
+function withMembers(group, memberUids) {
+  return { ...group, memberUids, startUid: memberUids[0], endUid: memberUids.at(-1) };
+}
+
+export function readEntryGroups(data, visibleOrder = []) {
+  const order = orderByDisplayIndex(data);
+  const available = new Set(order);
+  return rawGroupings(data).filter(group => group && typeof group === 'object').map((group, index) => {
+    const identity = { id: group.id || 'legacy-' + index, name: group.name || group.groupName || '分组', mode: 'inclusive' };
+    if (Array.isArray(group.memberUids)) {
+      return withMembers(identity, [...new Set(group.memberUids.map(String))].filter(uid => available.has(uid)));
+    }
+    const startIndex = group.startIndex ?? group.legacyStartIndex;
+    const endIndex = group.endIndex ?? group.legacyEndIndex;
+    const indexOrder = visibleOrder[startIndex] && visibleOrder[endIndex] ? visibleOrder : order;
+    const start = group.startUid ?? indexOrder[startIndex];
+    const end = group.endUid ?? indexOrder[endIndex];
+    const members = membersBetween(visibleOrder, start, end).filter(uid => available.has(uid));
+    const resolved = members.length ? members : membersBetween(order, start, end);
+    // A range saved by an older version may have already lost one of its anchors.
+    return withMembers(identity, resolved.length ? resolved : [...new Set([String(start), String(end)])].filter(uid => available.has(uid)));
+  });
+}
+
+function writeEntryGroups(data, groups) {
+  if (!data.extensions || typeof data.extensions !== 'object' || Array.isArray(data.extensions)) data.extensions = {};
+  if (!data.extensions.presetTransfer || typeof data.extensions.presetTransfer !== 'object') data.extensions.presetTransfer = {};
+  data.extensions.presetTransfer.worldbookEntryGrouping = groups;
+}
+
+export async function getAllWorldbookEntryGroupings(name, visibleOrder) {
+  const mod = await getWorldInfoModule();
+  const data = await mod.loadWorldInfo(name);
+  if (!data?.entries) return [];
+  const groups = readEntryGroups(data, visibleOrder);
+  const raw = rawGroupings(data);
+  // Persist membership on upgrade and remove deleted UIDs before TT can reuse them.
+  if (raw.length && (groups.length !== raw.length || groups.some((group, index) =>
+    !Array.isArray(raw[index]?.memberUids) || group.memberUids.length !== raw[index].memberUids.length))) {
+    await saveEntryGroups(mod, name, data, groups);
+  }
+  return groups;
+}
+
+async function editEntryGroups(name, edit) {
+  const mod = await getWorldInfoModule();
+  const data = await mod.loadWorldInfo(name);
+  if (!data?.entries) throw new Error('无法读取世界书');
+  const groups = readEntryGroups(data);
+  edit(groups);
+  await saveEntryGroups(mod, name, data, groups);
+}
+
+async function saveEntryGroups(mod, name, data, groups) {
+  const original = structuredClone(data.extensions);
+  writeEntryGroups(data, groups);
   try {
-    if (globalThis.crypto?.randomUUID) return globalThis.crypto.randomUUID();
-  } catch {
-    /* ignore */
+    await mod.saveWorldInfo(name, data, true);
+  } catch (error) {
+    if (original === undefined) delete data.extensions;
+    else data.extensions = original;
+    throw error;
   }
-  return `pt-wi-eg-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+  // The native editor keeps a separate snapshot in its entry handlers.
+  mod.reloadEditor(name);
 }
 
-function asArray(value) {
-  if (!value) return [];
-  return Array.isArray(value) ? value : [value];
-}
-
-function isPlainObject(value) {
-  return !!value && typeof value === 'object' && !Array.isArray(value);
-}
-
-function readGroupName(entry) {
-  return entry?.name || entry?.groupName || DEFAULT_GROUP_NAME;
-}
-
-function isLegacyIndexGrouping(entry) {
-  return typeof entry?.startIndex === 'number' && typeof entry?.endIndex === 'number';
-}
-
-function isUidAnchorGrouping(entry) {
-  return (
-    typeof entry?.startUid === 'string'
-    || typeof entry?.endUid === 'string'
-    || typeof entry?.startUid === 'number'
-    || typeof entry?.endUid === 'number'
-  );
-}
-
-function normalizeForRead(entry, orderedUids) {
-  if (!isPlainObject(entry)) return null;
-
-  if (isLegacyIndexGrouping(entry)) {
-    const startUid = Array.isArray(orderedUids) ? orderedUids[entry.startIndex] : null;
-    const endUid = Array.isArray(orderedUids) ? orderedUids[entry.endIndex] : null;
-    if (typeof startUid === 'string' && typeof endUid === 'string') {
-      return {
-        id: typeof entry.id === 'string' ? entry.id : createGroupId(),
-        name: readGroupName(entry),
-        startUid,
-        endUid,
-        mode: entry.mode || DEFAULT_MODE,
-      };
+export function addWorldbookEntryGrouping(name, startUid, endUid, groupName, orderedUids) {
+  const members = membersBetween(orderedUids, startUid, endUid);
+  return editEntryGroups(name, groups => {
+    if (!members.length || groups.some(group => group.memberUids.some(uid => members.includes(uid)))) {
+      throw new Error('选择范围包含已分组条目，或条目已变更');
     }
+    groups.push(withMembers({ id: generateUUID(), name: groupName, mode: 'inclusive' }, members));
+  });
+}
 
-    return {
-      id: typeof entry.id === 'string' ? entry.id : createGroupId(),
-      name: readGroupName(entry),
-      mode: entry.mode || DEFAULT_MODE,
-      unresolved: true,
-      legacyStartIndex: entry.startIndex,
-      legacyEndIndex: entry.endIndex,
-    };
-  }
+export function updateWorldbookEntryGrouping(name, groupId, groupName) {
+  return editEntryGroups(name, groups => {
+    const group = groups.find(item => item.id === groupId);
+    if (!group) throw new Error('分组已变更');
+    group.name = groupName;
+  });
+}
 
-  if (isUidAnchorGrouping(entry)) {
-    const startUid = entry.startUid != null ? String(entry.startUid).trim() : null;
-    const endUid = entry.endUid != null ? String(entry.endUid).trim() : null;
-    if (startUid && endUid) {
-      return {
-        id: typeof entry.id === 'string' ? entry.id : createGroupId(),
-        name: readGroupName(entry),
-        startUid,
-        endUid,
-        mode: entry.mode || DEFAULT_MODE,
-      };
+export function removeWorldbookEntryGrouping(name, groupId) {
+  return editEntryGroups(name, groups => {
+    const index = groups.findIndex(group => group.id === groupId);
+    if (index === -1) throw new Error('分组已变更');
+    groups.splice(index, 1);
+  });
+}
+
+export function prepareWorldGroupMove(source, target, groupId) {
+  const groups = readEntryGroups(source);
+  const index = groups.findIndex(group => group.id === groupId);
+  const group = groups[index];
+  if (!group?.memberUids.length) throw new Error('分组没有可移动的条目');
+  const targetGroups = readEntryGroups(target);
+  const names = new Set(targetGroups.map(item => item.name));
+  let name = group.name;
+  for (let suffix = 2; names.has(name); suffix++) name = group.name + '（' + suffix + '）';
+
+  let nextIndex = Object.values(target.entries).filter(Boolean)
+    .reduce((max, entry) => Math.max(max, entry.displayIndex ?? entry.uid), -1) + 1;
+  const memberUids = [];
+  for (const sourceUid of group.memberUids) {
+    const entry = structuredClone(source.entries[sourceUid]);
+    const newUid = getFreeWorldEntryUid(target);
+    const displayIndex = nextIndex++;
+    target.entries[newUid] = { ...entry, uid: newUid, displayIndex };
+    if (Array.isArray(source.originalData?.entries)) {
+      const originals = source.originalData.entries;
+      const originalIndex = originals.findIndex(item => String(item.uid) === sourceUid);
+      if (originalIndex !== -1) {
+        const [original] = originals.splice(originalIndex, 1);
+        if (Array.isArray(target.originalData?.entries)) {
+          target.originalData.entries.push({ ...original, uid: newUid,
+            extensions: { ...original.extensions, display_index: displayIndex } });
+        }
+      }
     }
-
-    return {
-      id: typeof entry.id === 'string' ? entry.id : createGroupId(),
-      name: readGroupName(entry),
-      mode: entry.mode || DEFAULT_MODE,
-      unresolved: true,
-      legacyStartIndex: entry.legacyStartIndex,
-      legacyEndIndex: entry.legacyEndIndex,
-    };
+    delete source.entries[sourceUid];
+    memberUids.push(String(newUid));
   }
-
-  return null;
+  targetGroups.push(withMembers({ ...group, name, id: generateUUID() }, memberUids));
+  groups.splice(index, 1);
+  writeEntryGroups(source, groups);
+  writeEntryGroups(target, targetGroups);
+  return memberUids.length;
 }
 
-function normalizeForWrite(entry, orderedUids) {
-  if (!isPlainObject(entry)) return null;
+let movingGroup = false;
 
-  if (isUidAnchorGrouping(entry)) {
-    const normalized = {
-      id: typeof entry.id === 'string' ? entry.id : createGroupId(),
-      name: readGroupName(entry),
-      mode: entry.mode || DEFAULT_MODE,
-    };
-
-    if (entry.startUid != null) normalized.startUid = String(entry.startUid).trim();
-    if (entry.endUid != null) normalized.endUid = String(entry.endUid).trim();
-
-    if (entry.unresolved) normalized.unresolved = true;
-    if (typeof entry.legacyStartIndex === 'number') normalized.legacyStartIndex = entry.legacyStartIndex;
-    if (typeof entry.legacyEndIndex === 'number') normalized.legacyEndIndex = entry.legacyEndIndex;
-
-    return normalized;
+function restoreBook(data, original) {
+  for (const key of ['entries', 'originalData', 'extensions']) {
+    if (Object.hasOwn(original, key)) data[key] = original[key];
+    else delete data[key];
   }
-
-  if (isLegacyIndexGrouping(entry)) {
-    const startUid = Array.isArray(orderedUids) ? orderedUids[entry.startIndex] : null;
-    const endUid = Array.isArray(orderedUids) ? orderedUids[entry.endIndex] : null;
-
-    if (typeof startUid === 'string' && typeof endUid === 'string') {
-      return {
-        id: typeof entry.id === 'string' ? entry.id : createGroupId(),
-        name: readGroupName(entry),
-        startUid,
-        endUid,
-        mode: entry.mode || DEFAULT_MODE,
-      };
-    }
-
-    return {
-      id: typeof entry.id === 'string' ? entry.id : createGroupId(),
-      name: readGroupName(entry),
-      mode: entry.mode || DEFAULT_MODE,
-      unresolved: true,
-      legacyStartIndex: entry.startIndex,
-      legacyEndIndex: entry.endIndex,
-    };
-  }
-
-  return null;
 }
 
-function getWritableGroupings(rawGroupings, orderedUids) {
-  return asArray(rawGroupings)
-    .map((entry) => normalizeForWrite(entry, orderedUids))
-    .filter(Boolean);
-}
-
-function ensureWorldbookExtensions(data) {
-  if (!data || typeof data !== 'object') return null;
-  if (!data.extensions || typeof data.extensions !== 'object') data.extensions = {};
-  if (!data.extensions.presetTransfer || typeof data.extensions.presetTransfer !== 'object') {
-    data.extensions.presetTransfer = {};
-  }
-  return data.extensions.presetTransfer;
-}
-
-function readRawGroupingsFromWorldbookData(data) {
-  return data?.extensions?.presetTransfer?.worldbookEntryGrouping;
-}
-
-function writeRawGroupingsToWorldbookData(data, groupings) {
-  const ext = ensureWorldbookExtensions(data);
-  if (!ext) return false;
-  ext.worldbookEntryGrouping = groupings;
-  return true;
-}
-
-export async function getAllWorldbookEntryGroupings(worldbookName, orderedUids) {
+export async function moveWorldbookEntryGrouping(sourceName, targetName, groupId) {
+  if (movingGroup) throw new Error('正在移动另一组条目');
+  if (sourceName === targetName) throw new Error('请选择另一部世界书');
+  movingGroup = true;
   try {
     const mod = await getWorldInfoModule();
-    if (typeof mod.loadWorldInfo !== 'function') {
-      throw new Error('World Info module missing loadWorldInfo');
+    if (!mod.world_names.includes(sourceName) || !mod.world_names.includes(targetName)) throw new Error('源或目标世界书已变更');
+    const [sourceBefore, targetBefore] = await Promise.all([mod.loadWorldInfo(sourceName), mod.loadWorldInfo(targetName)]);
+    if (!sourceBefore?.entries || !targetBefore?.entries) throw new Error('无法读取源或目标世界书');
+    const source = structuredClone(sourceBefore);
+    const target = structuredClone(targetBefore);
+    const count = prepareWorldGroupMove(source, target, groupId);
+    try {
+      await mod.saveWorldInfo(targetName, target, true);
+    } catch (error) {
+      // TT also updates its cache when the request fails.
+      restoreBook(target, targetBefore);
+      throw error;
     }
-
-    const data = await mod.loadWorldInfo(worldbookName);
-    const raw = readRawGroupingsFromWorldbookData(data);
-    return asArray(raw)
-      .map((entry) => normalizeForRead(entry, orderedUids))
-      .filter(Boolean);
-  } catch (error) {
-    console.error('读取世界书条目分组失败:', error);
-    return [];
-  }
-}
-
-export async function addWorldbookEntryGrouping(worldbookName, startUid, endUid, groupName, orderedUids) {
-  try {
-    const mod = await getWorldInfoModule();
-    if (typeof mod.loadWorldInfo !== 'function' || typeof mod.saveWorldInfo !== 'function') {
-      throw new Error('World Info module missing loadWorldInfo/saveWorldInfo');
+    let sourceSaveStarted = false;
+    try {
+      const current = await mod.loadWorldInfo(sourceName);
+      if (JSON.stringify(current) !== JSON.stringify(sourceBefore)) throw new Error('移动期间源世界书已修改，请重新操作。');
+      sourceSaveStarted = true;
+      await mod.saveWorldInfo(sourceName, source, true);
+    } catch (error) {
+      try {
+        if (sourceSaveStarted) restoreBook(source, sourceBefore);
+        const currentTarget = await mod.loadWorldInfo(targetName);
+        if (JSON.stringify(currentTarget) !== JSON.stringify(target)) throw new Error('目标书已修改');
+        await mod.saveWorldInfo(targetName, targetBefore, true);
+      } catch {
+        throw new Error('原组仍在源世界书，目标书可能留有副本，请先检查目标书。');
+      }
+      throw error;
     }
-
-    const data = await mod.loadWorldInfo(worldbookName);
-    const existing = readRawGroupingsFromWorldbookData(data);
-    const groupings = getWritableGroupings(existing, orderedUids);
-
-    groupings.push({
-      id: createGroupId(),
-      name: groupName || DEFAULT_GROUP_NAME,
-      startUid: String(startUid ?? '').trim(),
-      endUid: String(endUid ?? '').trim(),
-      mode: DEFAULT_MODE,
-    });
-
-    writeRawGroupingsToWorldbookData(data, groupings);
-    await mod.saveWorldInfo(worldbookName, data, true);
-    return true;
-  } catch (error) {
-    console.error('添加世界书条目分组失败:', error);
-    return false;
-  }
-}
-
-export async function updateWorldbookEntryGrouping(
-  worldbookName,
-  groupIndex,
-  startUid,
-  endUid,
-  groupName,
-  orderedUids,
-) {
-  try {
-    const mod = await getWorldInfoModule();
-    if (typeof mod.loadWorldInfo !== 'function' || typeof mod.saveWorldInfo !== 'function') {
-      throw new Error('World Info module missing loadWorldInfo/saveWorldInfo');
-    }
-
-    const data = await mod.loadWorldInfo(worldbookName);
-    const existing = readRawGroupingsFromWorldbookData(data);
-    const groupings = getWritableGroupings(existing, orderedUids);
-    if (groupIndex < 0 || groupIndex >= groupings.length) {
-      throw new Error(`Invalid group index: ${groupIndex}`);
-    }
-
-    const prev = groupings[groupIndex] || {};
-    groupings[groupIndex] = {
-      id: prev.id || createGroupId(),
-      name: groupName || prev.name || DEFAULT_GROUP_NAME,
-      startUid: startUid != null ? String(startUid).trim() : prev.startUid,
-      endUid: endUid != null ? String(endUid).trim() : prev.endUid,
-      mode: prev.mode || DEFAULT_MODE,
-    };
-
-    writeRawGroupingsToWorldbookData(data, groupings);
-    await mod.saveWorldInfo(worldbookName, data, true);
-    return true;
-  } catch (error) {
-    console.error('更新世界书条目分组失败:', error);
-    return false;
-  }
-}
-
-export async function removeWorldbookEntryGrouping(worldbookName, groupIndex, orderedUids) {
-  try {
-    const mod = await getWorldInfoModule();
-    if (typeof mod.loadWorldInfo !== 'function' || typeof mod.saveWorldInfo !== 'function') {
-      throw new Error('World Info module missing loadWorldInfo/saveWorldInfo');
-    }
-
-    const data = await mod.loadWorldInfo(worldbookName);
-    const existing = readRawGroupingsFromWorldbookData(data);
-    const groupings = getWritableGroupings(existing, orderedUids);
-    if (groupIndex < 0 || groupIndex >= groupings.length) {
-      throw new Error(`Invalid group index: ${groupIndex}`);
-    }
-
-    groupings.splice(groupIndex, 1);
-    writeRawGroupingsToWorldbookData(data, groupings);
-    await mod.saveWorldInfo(worldbookName, data, true);
-    return true;
-  } catch (error) {
-    console.error('删除世界书条目分组失败:', error);
-    return false;
+    mod.reloadEditor(sourceName);
+    mod.reloadEditor(targetName);
+    return count;
+  } finally {
+    movingGroup = false;
   }
 }
