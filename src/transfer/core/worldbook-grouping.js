@@ -3,6 +3,7 @@ import { CommonStyles } from '../styles/common-styles.js';
 import { computeCharacterLinkedWorldbooks } from './worldbook-api.js';
 import { loadWorldbookGroupState, normalizeWorldbookGroupState } from './worldbook-group-state.js';
 import { bindSelect2AutoClose } from '../features/select2-auto-close.js';
+import { installManualSelect2Search, uninstallManualSelect2Search } from './manual-select2-search.js';
 
 const openResultsObservers = new WeakMap();
 const pendingRegroups = new WeakMap();
@@ -601,6 +602,7 @@ function installSelect2GroupingHandlers(selectEl) {
   const $ = getJQuery();
   const $select = $(selectEl);
 
+  installManualSelect2Search($select);
   if ($select.data('ptWorldbookGroupingBound')) return;
   $select.data('ptWorldbookGroupingBound', true);
 
@@ -705,6 +707,7 @@ function installSelect2GroupingHandlers(selectEl) {
 function uninstallSelect2GroupingHandlers(selectEl) {
   const $ = getJQuery();
   const $select = $(selectEl);
+  uninstallManualSelect2Search($select);
   const stopMonitor = $select.data('ptWorldbookGroupingCloseMonitorStop');
   if (typeof stopMonitor === 'function') stopMonitor();
   $select.removeData('ptWorldbookGroupingCloseMonitorStop');

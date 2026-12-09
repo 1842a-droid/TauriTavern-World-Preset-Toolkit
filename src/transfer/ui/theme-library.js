@@ -45,10 +45,14 @@ export function mountThemeLibrary(host) {
   const move = button('移动所选', () => {
     if (!moveThemes(selected, target.value, installedNames)) throw new Error('请选择主题和有效的目标分组。');
     selected.clear();
+    pendingRange = null;
     render();
   });
   let visibleThemes = [];
+  let expandedThemes = [];
+  let pendingRange = null;
   const selectionCount = element('span', { ariaLive: 'polite' });
+  const rangeStatus = element('p', { className: 'wpt-theme-range-status', ariaLive: 'polite', hidden: true });
   const status = element('p', { className: 'wpt-theme-status', ariaLive: 'polite' });
   const reload = button('刷新列表', refresh);
   const selectAll = button('全选当前结果', () => {
@@ -57,11 +61,13 @@ export function mountThemeLibrary(host) {
   });
   const clear = button('清空选择', () => {
     selected.clear();
+    pendingRange = null;
     render();
   });
   function updateSelection() {
     selectionCount.textContent = '已选 ' + selected.size + ' 项';
-    move.disabled = clear.disabled = !selected.size;
+    move.disabled = !selected.size;
+    clear.disabled = !selected.size && !pendingRange;
     selectAll.disabled = !visibleThemes.some(id => !selected.has(id));
   }
   host.classList.add('wpt-theme-library');
@@ -69,7 +75,22 @@ export function mountThemeLibrary(host) {
     element('div', { className: 'wpt-controls wpt-theme-toolbar' }, add, reload),
     search,
     element('div', { className: 'wpt-controls wpt-theme-toolbar' }, selectAll, clear, selectionCount),
-    element('div', { className: 'wpt-controls wpt-theme-toolbar' }, target, move), status, list);
+    element('div', { className: 'wpt-controls wpt-theme-toolbar' }, target, move), rangeStatus, status, list);
+
+  function markRange(end, id) {
+    if (pendingRange && pendingRange.end !== end) {
+      const first = expandedThemes.indexOf(pendingRange.id);
+      const last = expandedThemes.indexOf(id);
+      if (first !== -1 && last !== -1) {
+        for (const theme of expandedThemes.slice(Math.min(first, last), Math.max(first, last) + 1)) selected.add(theme);
+        pendingRange = null;
+        render();
+        return;
+      }
+    }
+    pendingRange = { end, id };
+    render();
+  }
 
   async function refresh() {
     if (loading) return;
@@ -108,19 +129,24 @@ export function mountThemeLibrary(host) {
     const query = search.value.trim().toLocaleLowerCase();
     const cards = [];
     visibleThemes = [];
+    expandedThemes = [];
     for (const name of [...ordered, '']) {
       const members = name ? state.groups[name] : [...themes.keys()].filter(id => !used.has(id));
       const visible = members.filter(id => themes.has(id) && (!query || (themes.get(id) + ' ' + name).toLocaleLowerCase().includes(query)));
       if (query && !visible.length) continue;
       visibleThemes.push(...visible);
       const expanded = !name || Boolean(query) || !state.collapsed[name];
-      const heading = element('div', { className: 'wpt-controls' });
+      if (expanded) expandedThemes.push(...visible);
+      const heading = element('div', { className: 'wpt-theme-group-heading' });
+      const actions = element('div', { className: 'wpt-theme-group-actions' });
       const label = (name || '未分组') + '（' + visible.length + '）';
       if (name) {
         const toggle = button((expanded ? '▾ ' : '▸ ') + label, () => setThemeGroupCollapsed(name, expanded));
+        toggle.classList.add('wpt-theme-group-title');
         toggle.setAttribute('aria-expanded', String(expanded));
         toggle.disabled = Boolean(query);
-        heading.append(toggle, button('改名', async () => {
+        heading.append(toggle);
+        actions.append(button('改名', async () => {
           const next = await ask('重命名美化分组', name);
           if (next && next !== name && !renameGroup(name, next)) throw new Error('分组已变更或名称重复。');
         }), button('解散', async () => {
@@ -128,10 +154,10 @@ export function mountThemeLibrary(host) {
           const ok = ctx?.callGenericPopup && ctx.POPUP_TYPE ? await ctx.callGenericPopup(element('p', {textContent:msg}), ctx.POPUP_TYPE.CONFIRM) === 1 : confirm(msg);
           if (ok) deleteGroup(name);
         }));
-      } else heading.append(element('strong', { textContent: label }));
+      } else heading.append(element('strong', { className: 'wpt-theme-group-title', textContent: label }));
       if (visible.length) {
         const allSelected = visible.every(id => selected.has(id));
-        heading.append(button(allSelected ? '取消选中本组' : '全选本组', () => {
+        actions.append(button(allSelected ? '取消全选' : '全选本组', () => {
           for (const id of visible) {
             if (allSelected) selected.delete(id);
             else selected.add(id);
@@ -139,7 +165,8 @@ export function mountThemeLibrary(host) {
           render();
         }));
       }
-      const card = element('section', { className: 'wpt-section wpt-section-body' }, heading);
+      heading.append(actions);
+      const card = element('section', { className: 'wpt-section wpt-theme-group-card' }, heading);
       if (expanded) for (const id of visible) {
         const box = element('input', { type: 'checkbox', checked: selected.has(id) });
         box.onchange = () => {
@@ -147,12 +174,23 @@ export function mountThemeLibrary(host) {
           else selected.delete(id);
           render();
         };
-        card.append(element('label', { className: 'wpt-check' }, box, element('span', { textContent: themes.get(id) })));
+        const rangeMenu = element('details', { className: 'wpt-theme-range-menu' },
+          element('summary', { textContent: '⋯', ariaLabel: themes.get(id) + ' 的选择范围操作' }),
+          element('div', {},
+            button('选定开头', () => markRange(false, id)),
+            button('选定结尾', () => markRange(true, id))));
+        card.append(element('div', { className: 'wpt-theme-library-entry' },
+          element('label', { className: 'wpt-check' }, box, element('span', { textContent: themes.get(id) })),
+          rangeMenu));
       }
       cards.push(card);
     }
     if (query && !cards.length && themes.size) cards.push(text('没有匹配的主题'));
     list.replaceChildren(...cards);
+    if (pendingRange && !expandedThemes.includes(pendingRange.id)) pendingRange = null;
+    rangeStatus.hidden = !pendingRange;
+    rangeStatus.textContent = pendingRange ? '「' + themes.get(pendingRange.id) + '」已选为' +
+      (pendingRange.end ? '结尾，请选择开头' : '开头，请选择结尾') : '';
     updateSelection();
   }
   search.addEventListener('input', render);

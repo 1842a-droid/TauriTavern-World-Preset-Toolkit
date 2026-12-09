@@ -4,6 +4,7 @@ import { notify } from '../core/notify.js';
 import { CommonStyles } from '../styles/common-styles.js';
 import { getPresetTransferSettingsNode, trySaveSillyTavernSettings } from '../core/pt-extension-settings.js';
 import { bindSelect2AutoClose } from './select2-auto-close.js';
+import { installManualSelect2Search, uninstallManualSelect2Search } from '../core/manual-select2-search.js';
 
 const STORAGE_KEY = 'pt-theme-grouping-state';
 const EXTENSION_SETTINGS_KEY = 'themeGroupingState';
@@ -752,19 +753,33 @@ async function regroupOpenSelect2Results(selectEl) {
   }
 }
 
+function positionThemeMoveMenu(menu, anchor) {
+  const viewport = window.visualViewport;
+  const left = (viewport?.offsetLeft ?? 0) + 8;
+  const top = (viewport?.offsetTop ?? 0) + 8;
+  const right = left + (viewport?.width ?? window.innerWidth) - 16;
+  const bottom = top + (viewport?.height ?? window.innerHeight) - 16;
+  menu.style.maxWidth = Math.max(0, right - left) + 'px';
+  menu.style.maxHeight = Math.max(0, bottom - top) + 'px';
+  const icon = anchor.getBoundingClientRect();
+  const { width, height } = menu.getBoundingClientRect();
+  menu.style.left = Math.max(left, Math.min(right - width, icon.right - width)) + 'px';
+  menu.style.top = Math.max(top, Math.min(bottom - height, icon.bottom + 4)) + 'px';
+}
+
 function showThemeMenu($icon, themeName, currentGroup, selectEl) {
   const $ = getJQuery();
   $('.pt-theme-context-menu').remove();
 
-  const $menu = $('<div>').addClass('pt-theme-context-menu');
+  const $menu = $('<div>').addClass('pt-theme-context-menu pt-theme-move-menu');
   const groupState = loadThemeGroupState();
   const batchSelection = getThemeBatchSelection(selectEl);
   const shouldUseBatch = batchSelection.size > 0 && batchSelection.has(themeName);
   const themesToOperate = shouldUseBatch ? Array.from(batchSelection) : [themeName];
 
   // Move to group submenu
-  const $moveToSubmenu = $('<div>').addClass('pt-menu-item pt-submenu').text('移动到...');
-  const $submenuList = $('<div>').addClass('pt-submenu-list');
+  const $moveToSubmenu = $('<button type="button" aria-expanded="false">').addClass('pt-menu-item pt-submenu').text('移动到…');
+  const $submenuList = $('<div hidden>').addClass('pt-submenu-list');
 
   for (const groupName of Object.keys(groupState.groups)) {
     if (shouldUseBatch || groupName !== currentGroup) {
@@ -784,13 +799,16 @@ function showThemeMenu($icon, themeName, currentGroup, selectEl) {
     }
   }
 
-  $moveToSubmenu.append($submenuList);
-  $moveToSubmenu.on('click', function(e) {
-    e.stopPropagation();
-    $(this).toggleClass('pt-submenu-open');
-  });
-
-  $menu.append($moveToSubmenu);
+  if ($submenuList.children().length) {
+    $moveToSubmenu.on('click', (e) => {
+      e.stopPropagation();
+      const open = $submenuList.prop('hidden');
+      $submenuList.prop('hidden', !open);
+      $moveToSubmenu.attr('aria-expanded', String(open));
+      positionThemeMoveMenu($menu[0], $icon[0]);
+    });
+    $menu.append($moveToSubmenu, $submenuList);
+  }
 
   // Remove from group
   if (currentGroup) {
@@ -808,14 +826,9 @@ function showThemeMenu($icon, themeName, currentGroup, selectEl) {
     $menu.append($removeItem);
   }
 
-  const iconOffset = $icon.offset();
-  $menu.css({
-    position: 'fixed',
-    top: iconOffset.top + $icon.outerHeight(),
-    left: iconOffset.left - 150,
-  });
-
+  if (!$menu.children().length) return;
   $('body').append($menu);
+  positionThemeMoveMenu($menu[0], $icon[0]);
   $menu.on('click', function(e) {
     if ($(e.target).hasClass('pt-menu-item') || $(e.target).closest('.pt-menu-item').length) return;
     e.stopPropagation();
@@ -982,6 +995,7 @@ function installSelect2GroupingHandlers(selectEl) {
   const $ = getJQuery();
   const $select = $(selectEl);
 
+  installManualSelect2Search($select);
   if ($select.data('ptThemeGroupingBound')) return;
   $select.data('ptThemeGroupingBound', true);
 
@@ -1141,6 +1155,7 @@ function installSelect2GroupingHandlers(selectEl) {
 function uninstallSelect2GroupingHandlers(selectEl) {
   const $ = getJQuery();
   const $select = $(selectEl);
+  uninstallManualSelect2Search($select);
   $select.removeData('ptThemeGroupingBound');
   $select.off('.pt-theme-grouping');
   const observer = openResultsObservers.get(selectEl);
