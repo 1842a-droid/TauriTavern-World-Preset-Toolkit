@@ -1,5 +1,5 @@
-import { applyWorldLayoutDefaults, createWorldTools, worldDefaults } from './modules/world.js?v=1.5.5';
-import { createPresetTools, presetDefaults } from './modules/presets.js?v=1.5.5';
+import { applyWorldLayoutDefaults, createWorldTools, worldDefaults } from './modules/world.js?v=1.5.6';
+import { createPresetTools, presetDefaults } from './modules/presets.js?v=1.5.6';
 import { button, element } from './modules/ui.js';
 
 const key = 'worldPresetToolkit';
@@ -9,9 +9,9 @@ let transferModule;
 
 function getTransfer() {
     if (!transferModule) {
-        const link = element('link', { rel: 'stylesheet', href: new URL('./modules/transfer.bundle.css?v=1.5.5', import.meta.url).href });
+        const link = element('link', { rel: 'stylesheet', href: new URL('./modules/transfer.bundle.css?v=1.5.6', import.meta.url).href });
         document.head.append(link);
-        transferModule = import('./modules/transfer.bundle.js?v=1.5.5').catch(error => {
+        transferModule = import('./modules/transfer.bundle.js?v=1.5.6').catch(error => {
             link.remove();
             transferModule = null;
             throw error;
@@ -38,8 +38,8 @@ function start() {
     }
     const world = createWorldTools(settings);
     const preset = createPresetTools(ctx, settings);
-    const attachWorldSelectors = () => getTransfer().then(module => module.initializeWorldbookSelectors())
-        .catch(error => console.error('[世界书与预设工具箱] 世界书选择框初始化失败', error));
+    const attachGroupedSelectors = () => getTransfer().then(module => module.initializeGroupedSelectors())
+        .catch(error => console.error('[世界书与预设工具箱] 分组选择框初始化失败', error));
     const save = () => {
         ctx.saveSettingsDebounced();
         update();
@@ -153,7 +153,7 @@ function start() {
         const event = ctx.eventTypes?.[type];
         if (event) ctx.eventSource.on(event, () => {
             schedule();
-            if (type === 'APP_READY' || type === 'SETTINGS_LOADED') void attachWorldSelectors();
+            if (type === 'APP_READY' || type === 'SETTINGS_LOADED') void attachGroupedSelectors();
             if (type === 'APP_READY') void removeLegacyWorldbookShortcut().catch(error => console.warn('[世界书与预设工具箱] 旧快捷回复清理失败', error));
             if (type === 'APP_READY' && ctx.getPresetManager?.('openai')) {
                 if (!transferTab) {
@@ -165,7 +165,7 @@ function start() {
         });
     }
     update();
-    void attachWorldSelectors();
+    void attachGroupedSelectors();
     return true;
 }
 

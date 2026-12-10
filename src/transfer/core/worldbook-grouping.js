@@ -13,6 +13,7 @@ const openDropdownShields = new WeakMap();
 const UI_STYLE_ID = 'pt-worldbook-grouping-ui-styles';
 const WORLD_EDITOR_DROPDOWN_WIDTH = '470px';
 const WORLD_EDITOR_DROPDOWN_CLASS = 'pt-world-editor-dropdown';
+const NATIVE_PRESET_SELECTOR = '#settings_preset_openai';
 
 function getOrCreateCollapseState(selectEl) {
   if (!getOrCreateCollapseState._map) {
@@ -63,11 +64,11 @@ function injectWorldbookGroupingUiStyles() {
     }
 
     /* World editor: remove the single-select clear (x) icon */
-    #world_editor_select + span.select2-container .select2-selection__clear {
+    #world_editor_select[data-pt-worldbook-selector] + span.select2-container .select2-selection__clear {
       display: none !important;
     }
     /* Global world selector: remove the clear (x) icon */
-    #world_info + span.select2-container .select2-selection__clear {
+    #world_info[data-pt-worldbook-selector] + span.select2-container .select2-selection__clear {
       display: none !important;
     }
 
@@ -119,6 +120,7 @@ function injectWorldbookGroupingUiStyles() {
 
 function removeWorldbookGroupingUiStyles() {
   const doc = getParentWindow()?.document ?? document;
+  if (doc?.querySelector(NATIVE_PRESET_SELECTOR + '.wpt-native-preset-select, #preset-transfer-modal')) return;
   doc?.getElementById?.(UI_STYLE_ID)?.remove?.();
 }
 
@@ -294,7 +296,8 @@ async function regroupOpenSelect2Results(selectEl) {
 
   applyThemeVarsToElement($results[0]);
 
-  const isPreset = selectEl.closest('#preset-transfer-modal')?.dataset.ptAdapter === 'preset';
+  const isPreset = selectEl.matches(NATIVE_PRESET_SELECTOR) ||
+    selectEl.closest('#preset-transfer-modal')?.dataset.ptAdapter === 'preset';
   const boundSet = isPreset ? null : await computeCharacterLinkedWorldbooks();
   if (pendingRegroups.get(selectEl) !== request || !$results[0].isConnected || !$(selectEl).data('select2')?.isOpen()) return;
   const state = getOrCreateCollapseState(selectEl);
@@ -733,6 +736,40 @@ function uninstallSelect2GroupingHandlers(selectEl) {
   openResultsObservers.delete(selectEl);
 }
 
+let nativePresetGroupingBound = false;
+
+function ensureNativePresetSelector() {
+  const $ = getJQuery();
+  if (typeof $?.fn?.select2 !== 'function') return;
+  const $select = $(NATIVE_PRESET_SELECTOR);
+  if (!$select.length) return;
+  if (!$select.data('select2')) {
+    $select.select2({
+      width: '100%',
+      minimumResultsForSearch: 0,
+      searchInputPlaceholder: '搜索预设…',
+    });
+  }
+  injectWorldbookGroupingUiStyles();
+  $select.addClass('wpt-native-preset-select');
+  installSelect2GroupingHandlers($select[0]);
+  bindSelect2AutoClose('left-nav-panel', { requiredClass: 'openDrawer' });
+  return $select;
+}
+
+export function initNativePresetListGrouping() {
+  ensureNativePresetSelector()?.trigger('change.select2');
+  if (nativePresetGroupingBound) return;
+  nativePresetGroupingBound = true;
+  const onPresetSelectorInteraction = event => {
+    if (event.target.closest?.(NATIVE_PRESET_SELECTOR + ', ' + NATIVE_PRESET_SELECTOR + ' + .select2')) {
+      ensureNativePresetSelector();
+    }
+  };
+  document.addEventListener('pointerdown', onPresetSelectorInteraction, true);
+  document.addEventListener('focusin', onPresetSelectorInteraction, true);
+}
+
 export function mountTransferContainerSelectors($modal, label) {
   const $ = getJQuery();
   if (typeof $?.fn?.select2 !== 'function' || !$modal.length) return;
@@ -783,7 +820,10 @@ async function tryInit() {
     const { $globalWorldSelect, $worldEditorSelect } = findWorldbookSelects();
     injectWorldbookGroupingUiStyles();
     for (const [$select, ensure] of [[$globalWorldSelect, ensureGlobalWorldSelect2], [$worldEditorSelect, ensureWorldEditorSelect2]]) {
-      if ($select.length && ensure($select)) installSelect2GroupingHandlers($select[0]);
+      if ($select.length && ensure($select)) {
+        $select.attr('data-pt-worldbook-selector', '');
+        installSelect2GroupingHandlers($select[0]);
+      }
     }
 
     // 绑定滚动自动关闭逻辑
@@ -828,6 +868,7 @@ export function destroyWorldbookGroupingUi() {
   removeWorldbookGroupingUiStyles();
 
   const { $globalWorldSelect, $worldEditorSelect } = findWorldbookSelects();
+  $globalWorldSelect.add($worldEditorSelect).removeAttr('data-pt-worldbook-selector');
   if ($globalWorldSelect?.length) {
     uninstallSelect2GroupingHandlers($globalWorldSelect[0]);
     const injected = !!$globalWorldSelect.data('ptWorldbookGroupingSelect2Injected');

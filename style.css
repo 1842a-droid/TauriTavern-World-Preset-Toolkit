@@ -1,5 +1,11 @@
 .wpt-tabs { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; padding: 6px 0; }
 .wpt-tabs button[aria-pressed="true"] { background: var(--SmartThemeQuoteColor, #e7b471); color: #19131b; }
+#settings_preset_openai.wpt-native-preset-select + .select2-container {
+    flex: 1 1 0; width: 0 !important; min-width: 0; max-width: 100%;
+}
+#settings_preset_openai.wpt-native-preset-select + .select2-container .select2-selection__rendered {
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
 .wpt-panel { min-width: 0; padding: 5px 0; }
 .wpt-panel [hidden] { display: none !important; }
 .wpt-section { border: 1px solid var(--SmartThemeBorderColor, #6669); border-radius: 8px; margin: 0 0 10px; }
