@@ -1,10 +1,22 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readEntryGroups, prepareWorldGroupMove } from '../src/transfer/features/worldbook-entry-grouping.js';
+import { readEntryGroups, prepareWorldGroupMove, groupWorldEntryRows } from '../src/transfer/features/worldbook-entry-grouping.js';
 
 function book(entries, groups) {
     return { entries, extensions: { presetTransfer: { worldbookEntryGrouping: groups }, other: true } };
 }
+
+test('分组连续显示，并保持当前页面在每组内部的排序', () => {
+    const a = { id: 'a', memberUids: ['1', '3', '8'] };
+    const b = { id: 'b', memberUids: ['2', '4'] };
+    const empty = { id: 'empty', memberUids: [] };
+    const offPage = { id: 'off-page', memberUids: ['6'] };
+    assert.deepEqual(groupWorldEntryRows(['3', '2', '7', '1', '4'], [a, b, empty, offPage]), [
+        { group: a, orderedMembers: ['3', '1'] },
+        { group: b, orderedMembers: ['2', '4'] },
+        { group: empty, orderedMembers: [] },
+    ]);
+});
 
 test('导入旧分组后，新增或移走端点不会改变其他成员', () => {
     const data = book({ 0: { uid: 0 }, 1: { uid: 1 }, 2: { uid: 2 } },

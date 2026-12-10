@@ -1,8 +1,9 @@
 import { notify } from '../core/notify.js';
+import { mountTransferContainerSelectors } from '../core/worldbook-grouping.js';
 import { ensureViewportCssVars, escapeAttr, escapeHtml, getCurrentApiInfo, getDeviceInfo, getJQuery } from '../core/utils.js';
 import { bindTransferEvents } from '../events/event-binding.js';
 import { initializeEnhancedFeatures } from '../settings/enhanced-features.js';
-import { getActiveTransferAdapter, getTransferEngine, setActiveTransferAdapterKey } from '../transfer/transfer-context.js';
+import { getActiveTransferAdapter, setActiveTransferAdapterKey } from '../transfer/transfer-context.js';
 import { favoriteStarIcon, gearIcon, getCurrentPresetIcon } from './icons.js';
 import { applyStyles } from './styles-application.js';
 
@@ -329,8 +330,8 @@ async function createTransferUI({ adapterKey = 'preset' } = {}) {
     const label = adapter?.ui?.containerLabel ?? '预设';
     const placeholder = loading ? `正在加载${label}...` : `请选择${label}`;
 
-    const $left = $('#left-preset');
-    const $right = $('#right-preset');
+    const $left = modal.find('#left-preset');
+    const $right = modal.find('#right-preset');
 
     $left.prop('disabled', !!loading);
     $right.prop('disabled', !!loading);
@@ -339,7 +340,7 @@ async function createTransferUI({ adapterKey = 'preset' } = {}) {
       .map((n) => String(n ?? '').trim())
       .filter(Boolean);
 
-    const doc = $('#preset-transfer-modal')[0]?.ownerDocument ?? document;
+    const doc = modal[0]?.ownerDocument ?? document;
 
     const applyOptions = ($select) => {
       const el = $select?.[0];
@@ -359,6 +360,7 @@ async function createTransferUI({ adapterKey = 'preset' } = {}) {
       };
 
       el.appendChild(makeOption('', placeholder));
+      $select.trigger('change.select2');
 
       if (normalized.length === 0) return;
 
@@ -414,8 +416,6 @@ async function createTransferUI({ adapterKey = 'preset' } = {}) {
     rightField.eq(0).text(`右侧${adapter.ui.containerLabel}`);
     rightField.eq(1).text(`选择要管理的${adapter.ui.containerLabel}`);
 
-    populateContainerOptions(containerNames, { loading: isLoadingContainers });
-
     $('#batch-delete-presets').text(`批量管理${adapter.ui.containerLabel}`);
 
     if (adapter.id === 'worldbook') {
@@ -469,93 +469,6 @@ async function createTransferUI({ adapterKey = 'preset' } = {}) {
         // ignore
       }
 
-      const enableDblClickSearch = (selectId) => {
-        const $select = $(selectId);
-        if (!$select.length) return;
-        $select.attr('title', `双击搜索${adapter.ui.containerLabel}`);
-
-        const datalistId = 'pt-worldbook-name-datalist';
-        let $datalist = $(`#${datalistId}`);
-        if ($datalist.length === 0) {
-          $datalist = $('<datalist>').attr('id', datalistId);
-          $('body').append($datalist);
-        }
-
-        $select.off('dblclick.ptWorldbookSearch');
-        $select.on('dblclick.ptWorldbookSearch', function (event) {
-          event.preventDefault();
-          event.stopPropagation();
-
-          const $this = $(this);
-          if ($this.data('pt-search-active')) return;
-          $this.data('pt-search-active', true);
-
-          const optionNames = $this
-            .find('option')
-            .map((_, opt) => String(opt?.value ?? ''))
-            .get()
-            .filter(Boolean);
-
-          $datalist.empty();
-          for (const name of optionNames) {
-            $('<option>').attr('value', name).appendTo($datalist);
-          }
-
-          const currentValue = String($this.val() ?? '');
-          const $input = $('<input>')
-            .attr({
-              type: 'text',
-              list: datalistId,
-              placeholder: `搜索${adapter.ui.containerLabel}...`,
-            })
-            .addClass('pt-container-search-input')
-            .val(currentValue);
-
-          const resolveValue = (rawValue) => {
-            const needle = String(rawValue ?? '').trim();
-            if (!needle) return null;
-            const exact = optionNames.find(n => n === needle);
-            if (exact) return exact;
-            const lower = needle.toLowerCase();
-            const matches = optionNames.filter(n => String(n).toLowerCase().includes(lower));
-            if (matches.length === 1) return matches[0];
-            return null;
-          };
-
-          const restore = (apply = false) => {
-            const nextValue = resolveValue($input.val());
-            $input.remove();
-            $this.show();
-            $this.data('pt-search-active', false);
-
-            if (apply && nextValue) {
-              $this.val(nextValue).trigger('change');
-            }
-          };
-
-          $this.after($input).hide();
-          $input.focus().select();
-
-          $input.on('keydown', e => {
-            if (e.key === 'Escape') {
-              e.preventDefault();
-              restore(false);
-              return;
-            }
-            if (e.key === 'Enter') {
-              e.preventDefault();
-              restore(true);
-            }
-          });
-
-          $input.on('blur', () => {
-            restore(true);
-          });
-        });
-      };
-
-      enableDblClickSearch('#left-preset');
-      enableDblClickSearch('#right-preset');
     }
 
     if (!adapter.capabilities.supportsBatchDeleteContainers) {
@@ -588,7 +501,6 @@ async function createTransferUI({ adapterKey = 'preset' } = {}) {
         <style id="pt-adapter-style-${adapter.id}">
           #preset-transfer-modal[data-pt-adapter="worldbook"] .create-here-btn { display: none !important; }
           #preset-transfer-modal[data-pt-adapter="worldbook"] #auto-switch-preset { display: none !important; }
-          #preset-transfer-modal[data-pt-adapter="worldbook"] .preset-input-group .pt-container-search-input { flex: 1; }
         </style>
       `);
     }
@@ -600,6 +512,7 @@ async function createTransferUI({ adapterKey = 'preset' } = {}) {
   $('#close-modal').text('关闭');
 
   applyStyles(isMobile, isSmallScreen, isPortrait);
+  mountTransferContainerSelectors(modal, adapter.ui.containerLabel);
   bindTransferEvents(apiInfo, $('#preset-transfer-modal'));
 
   if (isLoadingContainers) {
@@ -607,8 +520,8 @@ async function createTransferUI({ adapterKey = 'preset' } = {}) {
     setTimeout(() => {
       void (async () => {
         try {
-          populateContainerOptions([], { loading: true });
-          const names = await getTransferEngine().listContainers(apiInfo);
+          const names = await adapter.listContainers(apiInfo);
+          if (!modal[0]?.isConnected) return;
           if (!Array.isArray(names) || names.length < 1) {
             notify.info(`至少需要 1 个${adapter.ui.containerLabel}才能进行操作`);
             $('#close-modal').trigger('click');
@@ -617,6 +530,7 @@ async function createTransferUI({ adapterKey = 'preset' } = {}) {
           containerNames = names;
           populateContainerOptions(containerNames, { loading: false });
         } catch (error) {
+          if (!modal[0]?.isConnected) return;
           console.error('PresetTransfer: failed to load containers', error);
           notify.error(`加载${adapter.ui.containerLabel}列表失败: ` + (error?.message ?? error));
           $('#close-modal').trigger('click');

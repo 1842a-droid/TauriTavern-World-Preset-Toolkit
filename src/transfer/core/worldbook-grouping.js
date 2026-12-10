@@ -4,6 +4,7 @@ import { computeCharacterLinkedWorldbooks } from './worldbook-api.js';
 import { loadWorldbookGroupState, normalizeWorldbookGroupState } from './worldbook-group-state.js';
 import { bindSelect2AutoClose } from '../features/select2-auto-close.js';
 import { installManualSelect2Search, uninstallManualSelect2Search } from './manual-select2-search.js';
+import { getPresetTransferSettingsNode } from './pt-extension-settings.js';
 
 const openResultsObservers = new WeakMap();
 const pendingRegroups = new WeakMap();
@@ -273,6 +274,16 @@ function getSelect2SearchValue(selectEl) {
   return String($input?.val() ?? '').trim();
 }
 
+function readPresetListGroupState() {
+  const { node } = getPresetTransferSettingsNode();
+  try {
+    const raw = node?.presetListGroupingState ?? localStorage.getItem('pt-preset-list-grouping-state');
+    return (typeof raw === 'string' ? JSON.parse(raw) : raw) ?? {};
+  } catch {
+    return {};
+  }
+}
+
 async function regroupOpenSelect2Results(selectEl) {
   const $ = getJQuery();
   const $results = getOpenSelect2ResultsRoot(selectEl);
@@ -283,7 +294,8 @@ async function regroupOpenSelect2Results(selectEl) {
 
   applyThemeVarsToElement($results[0]);
 
-  const boundSet = await computeCharacterLinkedWorldbooks();
+  const isPreset = selectEl.closest('#preset-transfer-modal')?.dataset.ptAdapter === 'preset';
+  const boundSet = isPreset ? null : await computeCharacterLinkedWorldbooks();
   if (pendingRegroups.get(selectEl) !== request || !$results[0].isConnected || !$(selectEl).data('select2')?.isOpen()) return;
   const state = getOrCreateCollapseState(selectEl);
   const searchValue = getSelect2SearchValue(selectEl);
@@ -292,9 +304,8 @@ async function regroupOpenSelect2Results(selectEl) {
   // In `lazyLoadCharacters` mode, the character list is shallow and doesn't include `extensions.world`.
   // Kick off an async refresh once per open dropdown to populate cache and regroup without blocking UI.
   try {
-    const ctx = getSillyTavernContext();
-    const characters = Array.isArray(ctx?.characters) ? ctx.characters : [];
-    const hasShallow = characters.some((c) => c?.shallow);
+    const characters = isPreset ? [] : getSillyTavernContext()?.characters;
+    const hasShallow = Array.isArray(characters) && characters.some(c => c?.shallow);
     if (hasShallow) {
       const st = unshallowRefreshState.get(selectEl) ?? { inFlight: false, done: false };
       if (!st.inFlight && !st.done) {
@@ -357,7 +368,10 @@ async function regroupOpenSelect2Results(selectEl) {
       orderNames.push(name);
     }
 
-    let groupState = normalizeWorldbookGroupState(loadWorldbookGroupState());
+    const presetState = isPreset ? readPresetListGroupState() : null;
+    const groupState = isPreset ? null : normalizeWorldbookGroupState(loadWorldbookGroupState());
+    const isExpanded = (groupKey, title) => forceExpandAll ||
+      (state.groupExpanded.get(groupKey) ?? (isPreset ? presetState.collapsed?.[title] === false : false));
 
     const createCollapsibleGroupNode = ({ groupKey, title, count, children, expanded }) => {
       const group = document.createElement('li');
@@ -397,7 +411,7 @@ async function regroupOpenSelect2Results(selectEl) {
     };
 
     const GROUP_TOKEN_PREFIX = 'g:';
-    const ITEM_TOKEN_PREFIX = 'w:';
+    const ITEM_TOKEN_PREFIX = isPreset ? 'p:' : 'w:';
     const parseOrderToken = (raw) => {
       const token = String(raw ?? '').trim();
       if (!token) return { type: 'empty', value: '' };
@@ -406,7 +420,7 @@ async function regroupOpenSelect2Results(selectEl) {
       return { type: 'unknown', value: token };
     };
 
-    const bucket = groupState.flat && typeof groupState.flat === 'object' ? groupState.flat : { order: [], groups: {} };
+    const bucket = presetState ?? groupState?.flat ?? {};
     const bucketGroups = bucket.groups && typeof bucket.groups === 'object' ? bucket.groups : {};
 
     const titles = groupState?.prefs?.titles ?? {};
@@ -418,12 +432,12 @@ async function regroupOpenSelect2Results(selectEl) {
     const boundTitle = String(titles?.bound ?? '').trim() || LEGACY_BOUND_TITLE;
     const unboundTitle = String(titles?.unbound ?? '').trim() || LEGACY_UNBOUND_TITLE;
 
-    const boundEnabled = enabled?.bound !== false;
-    const unboundEnabled = enabled?.unbound !== false;
+    const boundEnabled = !isPreset && enabled?.bound !== false;
+    const unboundEnabled = !isPreset && enabled?.unbound !== false;
 
     // Treat both the current titles and the legacy default titles as "auto groups" to avoid duplicate leftovers
     // when users rename titles or upgrade from older versions.
-    const autoGroupNames = new Set([boundTitle, unboundTitle, LEGACY_BOUND_TITLE, LEGACY_UNBOUND_TITLE].filter(Boolean));
+    const autoGroupNames = new Set(isPreset ? [] : [boundTitle, unboundTitle, LEGACY_BOUND_TITLE, LEGACY_UNBOUND_TITLE]);
     const boundGroupNames = new Set([boundTitle, LEGACY_BOUND_TITLE].filter(Boolean));
     const unboundGroupNames = new Set([unboundTitle, LEGACY_UNBOUND_TITLE].filter(Boolean));
 
@@ -436,15 +450,15 @@ async function regroupOpenSelect2Results(selectEl) {
       return name;
     };
 
-    const normalizedGroups = {};
+    const normalizedGroups = Object.create(null);
     const manualGroupedNames = new Set();
 
     for (const [name, members] of Object.entries(bucketGroups)) {
       const groupName = String(name ?? '').trim();
       if (!groupName || autoGroupNames.has(groupName)) continue;
-      const filtered = (Array.isArray(members) ? members : [])
+      const filtered = [...new Set((Array.isArray(members) ? members : [])
         .map((x) => String(x ?? '').trim())
-        .filter((x) => byName.has(x));
+        .filter((x) => byName.has(x) && !manualGroupedNames.has(x)))];
       if (!filtered.length) continue;
       normalizedGroups[groupName] = filtered;
       for (const n of filtered) manualGroupedNames.add(n);
@@ -499,8 +513,6 @@ async function regroupOpenSelect2Results(selectEl) {
     if (unboundAutoMembers.length) normalizedGroups[unboundTitle] = unboundAutoMembers;
     if (boundAutoMembers.length) normalizedGroups[boundTitle] = boundAutoMembers;
 
-    const autoGroupNamesByToken = new Set([unboundTitle, boundTitle, LEGACY_UNBOUND_TITLE, LEGACY_BOUND_TITLE].filter(Boolean));
-
     const groupedNames = new Set();
     for (const members of Object.values(normalizedGroups)) {
       for (const n of members) groupedNames.add(n);
@@ -510,6 +522,7 @@ async function regroupOpenSelect2Results(selectEl) {
     const renderedGroups = new Set();
     const renderedItems = new Set();
     const nodes = [];
+    const ungroupedPresetOptions = [];
 
     const order = Array.isArray(bucket.order) ? bucket.order : [];
     for (const raw of order) {
@@ -521,7 +534,7 @@ async function regroupOpenSelect2Results(selectEl) {
         renderedGroups.add(groupName);
 
         const groupKey = encodeURIComponent(groupName);
-        const expanded = forceExpandAll || (state.groupExpanded.has(groupKey) ? state.groupExpanded.get(groupKey) : false);
+        const expanded = isExpanded(groupKey, groupName);
         nodes.push(
           createCollapsibleGroupNode({
             groupKey,
@@ -540,7 +553,7 @@ async function regroupOpenSelect2Results(selectEl) {
         const li = byName.get(name);
         if (!li) continue;
         renderedItems.add(name);
-        nodes.push(li);
+        (isPreset ? ungroupedPresetOptions : nodes).push(li);
       }
     }
 
@@ -549,7 +562,7 @@ async function regroupOpenSelect2Results(selectEl) {
       renderedGroups.add(groupName);
 
       const groupKey = encodeURIComponent(groupName);
-      const expanded = forceExpandAll || (state.groupExpanded.has(groupKey) ? state.groupExpanded.get(groupKey) : false);
+      const expanded = isExpanded(groupKey, groupName);
       nodes.push(
         createCollapsibleGroupNode({
           groupKey,
@@ -561,13 +574,14 @@ async function regroupOpenSelect2Results(selectEl) {
       );
     }
 
-    for (const name of ungroupedNames) {
-      if (renderedItems.has(name)) continue;
-      const li = byName.get(name);
-      if (!li) continue;
-      renderedItems.add(name);
-      nodes.push(li);
-    }
+    const remaining = [...ungroupedPresetOptions,
+      ...ungroupedNames.filter(name => !renderedItems.has(name)).map(name => byName.get(name))];
+    if (isPreset && remaining.length) {
+      nodes.push(createCollapsibleGroupNode({
+        groupKey: 'ungrouped:', title: '未分组', count: remaining.length, children: remaining,
+        expanded: forceExpandAll || (state.groupExpanded.get('ungrouped:') ?? false),
+      }));
+    } else nodes.push(...remaining);
 
     const fragment = document.createDocumentFragment();
     for (const item of pinnedItems) fragment.appendChild(item);
@@ -717,6 +731,37 @@ function uninstallSelect2GroupingHandlers(selectEl) {
   const observer = openResultsObservers.get(selectEl);
   if (observer) observer.disconnect();
   openResultsObservers.delete(selectEl);
+}
+
+export function mountTransferContainerSelectors($modal, label) {
+  const $ = getJQuery();
+  if (typeof $?.fn?.select2 !== 'function' || !$modal.length) return;
+  injectWorldbookGroupingUiStyles();
+  const widgets = [];
+  $modal.find('#left-preset, #right-preset').each(function () {
+    const $select = $(this);
+    $select.attr('aria-label', (this.id === 'left-preset' ? '左侧' : '右侧') + label);
+    $select.select2({
+      width: '100%',
+      dropdownParent: $modal,
+      minimumResultsForSearch: 0,
+      searchInputPlaceholder: '搜索' + label + '…',
+    });
+    installSelect2GroupingHandlers(this);
+    widgets.push([this, $select.data('select2')]);
+  });
+  bindSelect2AutoClose('preset-transfer-modal');
+  const modal = $modal[0];
+  const observer = new MutationObserver(() => {
+    if (modal.isConnected) return;
+    observer.disconnect();
+    for (const [select, widget] of widgets) {
+      uninstallSelect2GroupingHandlers(select);
+      if (widget?.isOpen()) widget.close();
+      widget?.destroy();
+    }
+  });
+  observer.observe(modal.parentNode, { childList: true });
 }
 
 function findWorldbookSelects() {

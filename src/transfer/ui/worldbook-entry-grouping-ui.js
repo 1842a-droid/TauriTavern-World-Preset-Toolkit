@@ -3,6 +3,7 @@ import { notify } from '../core/notify.js';
 import {
   addWorldbookEntryGrouping,
   getAllWorldbookEntryGroupings,
+  groupWorldEntryRows,
   moveWorldbookEntryGrouping,
   removeWorldbookEntryGrouping,
   updateWorldbookEntryGrouping,
@@ -179,13 +180,9 @@ async function applyGroupingToList() {
       return;
     }
     const signature = computeSignature(worldbookName, orderedUids, groupings);
-    const visible = new Set(orderedUids);
-    const visibleGroups = groupings.filter(group => !group.memberUids.length || group.memberUids.some(uid => visible.has(uid)));
+    const visibleGroups = groupWorldEntryRows(orderedUids, groupings);
     if (signature === lastAppliedSignature && lastAppliedListNode === $list[0] &&
         $list.find('.pt-wi-entry-group-header').length === visibleGroups.length) return;
-    lastAppliedSignature = signature;
-    lastAppliedListNode = $list[0];
-
     cleanupGroupingUi($list);
 
     const uidToEl = new Map();
@@ -195,17 +192,10 @@ async function applyGroupingToList() {
       uidToEl.set(uid, this);
     });
 
-    for (const grouping of visibleGroups) {
+    for (const { group: grouping, orderedMembers } of visibleGroups) {
       const groupId = grouping.id;
-      const members = new Set(grouping.memberUids);
-      const memberUids = orderedUids.filter(uid => members.has(uid));
-      const firstEl = uidToEl.get(memberUids[0]);
-
-      for (const uid of memberUids) {
-        const el = uidToEl.get(uid);
-        if (!el) continue;
-        el.setAttribute('data-pt-wi-group', groupId);
-      }
+      const memberCount = grouping.memberUids.length;
+      const firstEl = uidToEl.get(orderedMembers[0]);
 
       const stateKey = `${worldbookName}::${groupId}`;
       const shouldExpand = groupExpandStates.get(stateKey) === true;
@@ -228,13 +218,24 @@ async function applyGroupingToList() {
       `);
 
       $header.find('.pt-entry-group-name').text(grouping?.name || '分组');
-      $header.find('.pt-entry-group-count').text(String(members.size));
+      $header.find('.pt-entry-group-count').text(String(memberCount));
 
       $header.attr('data-pt-wi-group', groupId);
 
       if (firstEl) $(firstEl).before($header);
       else $list.append($header);
-      $header.find('.wpt-world-group-move').prop('disabled', !members.size).on('click', async function () {
+
+      // Keep native entries and their bindings as direct siblings of the group heading.
+      // Bring them together in the order TT rendered for the current sort / page.
+      let previous = $header[0];
+      for (const uid of orderedMembers) {
+        const row = uidToEl.get(uid);
+        row.dataset.ptWiGroup = groupId;
+        if (previous.nextElementSibling !== row) previous.after(row);
+        previous = row;
+      }
+
+      $header.find('.wpt-world-group-move').prop('disabled', !memberCount).on('click', async function () {
         if (this.disabled) return;
         this.disabled = true;
         try {
@@ -245,7 +246,7 @@ async function applyGroupingToList() {
           const { Popup, POPUP_RESULT } = await import('/scripts/popup.js');
           const content = element('div', {},
             element('h3', { textContent: '整组移动' }),
-            element('p', { textContent: '将「' + grouping.name + '」及其中 ' + members.size + ' 个条目移到目标世界书' }),
+            element('p', { textContent: '将「' + grouping.name + '」及其中 ' + memberCount + ' 个条目移到目标世界书' }),
             target);
           if (await Popup.show.confirm('', content) !== POPUP_RESULT.AFFIRMATIVE || !target.value) return;
           const count = await moveWorldbookEntryGrouping(worldbookName, target.value, groupId);
@@ -297,6 +298,8 @@ async function applyGroupingToList() {
       });
     }
 
+    lastAppliedSignature = computeSignature(worldbookName, getOrderedUidsFromList(), groupings);
+    lastAppliedListNode = $list[0];
     bindTripleClickEvents();
   } catch (error) {
     console.warn('读取世界书分组失败', error);

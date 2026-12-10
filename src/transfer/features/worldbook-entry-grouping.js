@@ -43,6 +43,16 @@ export function readEntryGroups(data, visibleOrder = []) {
   });
 }
 
+export function groupWorldEntryRows(orderedUids, groups) {
+  const owner = new Map();
+  const blocks = groups.map(group => ({ group, orderedMembers: [] }));
+  for (const block of blocks) {
+    for (const uid of block.group.memberUids) if (!owner.has(uid)) owner.set(uid, block);
+  }
+  for (const uid of orderedUids) owner.get(uid)?.orderedMembers.push(uid);
+  return blocks.filter(block => block.orderedMembers.length || !block.group.memberUids.length);
+}
+
 function writeEntryGroups(data, groups) {
   if (!data.extensions || typeof data.extensions !== 'object' || Array.isArray(data.extensions)) data.extensions = {};
   if (!data.extensions.presetTransfer || typeof data.extensions.presetTransfer !== 'object') data.extensions.presetTransfer = {};
