@@ -14,6 +14,7 @@ const UI_STYLE_ID = 'pt-worldbook-grouping-ui-styles';
 const WORLD_EDITOR_DROPDOWN_WIDTH = '470px';
 const WORLD_EDITOR_DROPDOWN_CLASS = 'pt-world-editor-dropdown';
 const NATIVE_PRESET_SELECTOR = '#settings_preset_openai';
+const CHARACTER_WORLD_SELECTORS = '.character_world select:is(.character_world_info_selector, .character_extra_world_info_selector)';
 
 function getOrCreateCollapseState(selectEl) {
   if (!getOrCreateCollapseState._map) {
@@ -809,6 +810,71 @@ function findWorldbookSelects() {
   };
 }
 
+const characterWorldDialogs = new Map();
+let characterWorldDialogObserver;
+
+function watchCharacterWorldDialog(dialog) {
+  if (!dialog.matches('dialog.popup') || characterWorldDialogs.has(dialog)) return;
+  const selects = [...dialog.querySelectorAll(CHARACTER_WORLD_SELECTORS)];
+  if (!selects.length) return;
+  const widgets = [];
+
+  function mount() {
+    // TT initializes the desktop auxiliary selector in its onOpen callback,
+    // immediately after removing the opening attribute.
+    if (!dialog.open || dialog.hasAttribute('opening') || widgets.length) return;
+    const $ = getJQuery();
+    if (typeof $?.fn?.select2 !== 'function') return;
+    injectWorldbookGroupingUiStyles();
+    dialog.classList.add('wpt-character-world-dialog');
+    for (const select of selects) {
+      const $select = $(select);
+      const injected = !$select.data('select2');
+      if (injected) {
+        $select.select2({
+          width: '100%',
+          dropdownParent: $(dialog),
+          minimumResultsForSearch: 0,
+          searchInputPlaceholder: '搜索世界书…',
+          ...(select.multiple ? { placeholder: '选择附加世界书…', closeOnSelect: false, allowClear: true } : {}),
+        });
+      }
+      installSelect2GroupingHandlers(select);
+      widgets.push({ select, widget: $select.data('select2'), injected });
+    }
+    openingObserver.disconnect();
+  }
+
+  const openingObserver = new MutationObserver(mount);
+  characterWorldDialogs.set(dialog, () => {
+    openingObserver.disconnect();
+    for (const { select, widget, injected } of widgets) {
+      if (widget?.isOpen()) widget.close();
+      uninstallSelect2GroupingHandlers(select);
+      if (injected || !dialog.isConnected) widget?.destroy();
+    }
+    dialog.classList.remove('wpt-character-world-dialog');
+  });
+  openingObserver.observe(dialog, { attributes: true, attributeFilter: ['open', 'opening'] });
+  mount();
+}
+
+function watchCharacterWorldDialogs() {
+  if (characterWorldDialogObserver || !document.body) return;
+  characterWorldDialogObserver = new MutationObserver(records => {
+    for (const { addedNodes, removedNodes } of records) {
+      for (const node of addedNodes) if (node instanceof HTMLDialogElement && node.isConnected) watchCharacterWorldDialog(node);
+      for (const node of removedNodes) {
+        if (node.isConnected || !characterWorldDialogs.has(node)) continue;
+        characterWorldDialogs.get(node)();
+        characterWorldDialogs.delete(node);
+      }
+    }
+  });
+  characterWorldDialogObserver.observe(document.body, { childList: true });
+  for (const dialog of document.body.querySelectorAll(':scope > dialog.popup')) watchCharacterWorldDialog(dialog);
+}
+
 let enabled = false;
 let retryTimer = null;
 
@@ -839,6 +905,7 @@ async function tryInit() {
 export function initWorldbookGroupingUi() {
   if (enabled) { void tryInit(); return; }
   enabled = true;
+  watchCharacterWorldDialogs();
   document.addEventListener('pointerdown', ensureWorldSelectorOnInteraction, true);
   document.addEventListener('focusin', ensureWorldSelectorOnInteraction, true);
 
@@ -858,6 +925,10 @@ function ensureWorldSelectorOnInteraction(event) {
 
 export function destroyWorldbookGroupingUi() {
   enabled = false;
+  characterWorldDialogObserver?.disconnect();
+  characterWorldDialogObserver = null;
+  for (const dispose of characterWorldDialogs.values()) dispose();
+  characterWorldDialogs.clear();
   document.removeEventListener('pointerdown', ensureWorldSelectorOnInteraction, true);
   document.removeEventListener('focusin', ensureWorldSelectorOnInteraction, true);
   if (retryTimer) {

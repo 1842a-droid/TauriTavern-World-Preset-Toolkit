@@ -1,5 +1,5 @@
-import { applyWorldLayoutDefaults, createWorldTools, worldDefaults } from './modules/world.js?v=1.5.6';
-import { createPresetTools, presetDefaults } from './modules/presets.js?v=1.5.6';
+import { applyWorldLayoutDefaults, createWorldTools, worldDefaults } from './modules/world.js?v=1.5.7';
+import { createPresetTools, presetDefaults } from './modules/presets.js?v=1.5.7';
 import { button, element } from './modules/ui.js';
 
 const key = 'worldPresetToolkit';
@@ -9,9 +9,9 @@ let transferModule;
 
 function getTransfer() {
     if (!transferModule) {
-        const link = element('link', { rel: 'stylesheet', href: new URL('./modules/transfer.bundle.css?v=1.5.6', import.meta.url).href });
+        const link = element('link', { rel: 'stylesheet', href: new URL('./modules/transfer.bundle.css?v=1.5.7', import.meta.url).href });
         document.head.append(link);
-        transferModule = import('./modules/transfer.bundle.js?v=1.5.6').catch(error => {
+        transferModule = import('./modules/transfer.bundle.js?v=1.5.7').catch(error => {
             link.remove();
             transferModule = null;
             throw error;
