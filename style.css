@@ -7,6 +7,12 @@
     overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
 .wpt-character-world-dialog .select2-dropdown { min-width: 0 !important; box-sizing: border-box; }
+.wpt-character-world-dialog :is(.select2-dropdown, .select2-selection__rendered, .select2-search__field, .select2-results__option, .pt-wb-group-title) {
+    text-align: left !important;
+}
+.wpt-character-world-dialog .select2-results .pt-wb-group.pt-wb-subgroup .select2-results__options--nested .select2-results__option {
+    padding-left: 1.5em;
+}
 .wpt-character-world-dialog .select2-results > .select2-results__options {
     max-height: min(42dvh, 18rem); overscroll-behavior: contain;
 }
