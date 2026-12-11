@@ -140,13 +140,16 @@ export function moveWorldbookEntryToGroup(name, uid, groupId) {
   });
 }
 
-export async function toggleWorldbookEntryGroup(name, groupId) {
+export async function toggleWorldbookEntryGroup(name, groupId, readEditorDocument) {
   const mod = await getWorldInfoModule();
-  const before = await mod.loadWorldInfo(name);
-  if (!before?.entries) throw new Error('无法读取世界书');
-  const group = readEntryGroups(before).find(item => item.id === groupId);
+  const loaded = await mod.loadWorldInfo(name);
+  if (!loaded?.entries) throw new Error('无法读取世界书');
+  const group = readEntryGroups(loaded).find(item => item.id === groupId);
   if (!group?.memberUids.length) throw new Error('分组没有可切换的条目');
-  const data = structuredClone(before);
+  const editor = readEditorDocument?.(mod.worldInfoCache);
+  const live = group.memberUids.every(uid => editor?.entries?.[uid]) ? editor : null;
+  const data = live ?? loaded;
+  const before = structuredClone(data);
   const enable = group.memberUids.some(uid => data.entries[uid].disable);
   for (const uid of group.memberUids) {
     const entry = data.entries[uid];
@@ -156,10 +159,24 @@ export async function toggleWorldbookEntryGroup(name, groupId) {
   try {
     await mod.saveWorldInfo(name, data, true);
   } catch (error) {
-    restoreBook(data, before);
+    // Keep entry references held by the rendered editor when restoring the fields.
+    const oldEntries = before.originalData?.entries;
+    const currentEntries = data.originalData?.entries;
+    const oldOriginals = new Map(Array.isArray(oldEntries) ? oldEntries.map(entry => [String(entry.uid), entry]) : []);
+    const originals = new Map(Array.isArray(currentEntries) ? currentEntries.map(entry => [String(entry.uid), entry]) : []);
+    for (const uid of group.memberUids) {
+      if (data.entries[uid]?.disable !== !enable) continue;
+      data.entries[uid].disable = before.entries[uid].disable;
+      const original = originals.get(uid);
+      const previous = oldOriginals.get(uid);
+      if (original?.enabled !== enable) continue;
+      if (previous && Object.hasOwn(previous, 'enabled')) original.enabled = previous.enabled;
+      else delete original.enabled;
+    }
     throw error;
   }
-  mod.reloadEditor(name);
+  if (!live) mod.reloadEditor(name);
+  return enable;
 }
 
 export function prepareWorldGroupMove(source, target, groupId) {

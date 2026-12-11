@@ -1,8 +1,23 @@
-import { button, element, notify } from './ui.js';
+import { button, element, notify, select } from './ui.js';
 
-const pageSize = 30;
+const pageChoices = [10, 20, 30, 50, 100];
+const floorViewKey = 'world-preset-toolkit-floor-view';
+const defaultFloorView = { pageSize: 30, previewLength: 140 };
 let opening = false;
 let activePopup;
+
+function readFloorView() {
+    try {
+        const value = JSON.parse(localStorage.getItem(floorViewKey)) ?? {};
+        return {
+            pageSize: pageChoices.includes(value.pageSize) ? value.pageSize : defaultFloorView.pageSize,
+            previewLength: Number.isInteger(value.previewLength) && value.previewLength >= 0 && value.previewLength <= 5000
+                ? value.previewLength : defaultFloorView.previewLength,
+        };
+    } catch {
+        return { ...defaultFloorView };
+    }
+}
 
 export function mountFloorMenu(open) {
     const menu = document.getElementById('extensionsMenu');
@@ -26,11 +41,23 @@ function previewText(message) {
     return String(message.mes ?? '').replace(/<(think|thinking)\b[^>]*>[\s\S]*?<\/\1>/gi, '').trim();
 }
 
-function excerpt(text, query) {
+export function excerpt(text, query, limit) {
+    if (!limit) return '';
+    const characters = Array.from(text);
+    if (characters.length <= limit) return text;
     const hit = query ? text.toLowerCase().indexOf(query) : -1;
-    const start = Math.max(0, hit - 48);
-    const end = Math.max(hit + query.length + 48, start + 140);
-    return (start ? '…' : '') + text.slice(start, end) + (end < text.length ? '…' : '');
+    const hitCharacter = hit > -1 ? Array.from(text.slice(0, hit)).length : 0;
+    const context = Math.min(48, Math.max(0, limit - Array.from(query).length));
+    const start = Math.min(characters.length - limit, Math.max(0, hitCharacter - context));
+    const end = start + limit;
+    return (start ? '…' : '') + characters.slice(start, end).join('') + (end < characters.length ? '…' : '');
+}
+
+export function readHideRange(start, end, total) {
+    if (![start, end].every(Number.isSafeInteger) || start < 0 || end < start || end >= total) {
+        throw new Error('请输入有效的起止楼层（0–' + Math.max(0, total - 1) + '）。');
+    }
+    return start + '-' + end;
 }
 
 export async function openFloorManager() {
@@ -45,6 +72,11 @@ export async function openFloorManager() {
     try {
         const { Popup, POPUP_TYPE, POPUP_RESULT } = await import('/scripts/popup.js');
         const mobile = window.matchMedia('(max-width: 600px)').matches;
+        const view = readFloorView();
+        const pageSizeChoice = select(pageChoices.map(size => [String(size), String(size)]), String(view.pageSize));
+        const previewLength = element('input', { type: 'number', className: 'text_pole', min: '0', max: '5000', step: '1', value: String(view.previewLength), title: '0 表示隐藏预览' });
+        const startFloor = element('input', { type: 'number', className: 'text_pole', min: '0', step: '1', placeholder: '0' });
+        const endFloor = element('input', { type: 'number', className: 'text_pole', min: '0', step: '1' });
         const search = element('input', { type: 'search', className: 'text_pole', placeholder: '输入楼层号或关键词…', ariaLabel: '搜索楼层' });
         const heading = element('h3', { textContent: '楼层管理器' });
         const count = element('span', { ariaLive: 'polite' });
@@ -74,13 +106,46 @@ export async function openFloorManager() {
             search.value = '';
             render(true);
         });
+        const hideRange = button('隐藏区间', () => operate(async () => {
+            const live = currentChat();
+            const start = startFloor.valueAsNumber;
+            const end = endFloor.valueAsNumber;
+            const range = readHideRange(start, end, live.chat.length);
+            await runCommand(live, '/hide ' + range);
+            render();
+            notify('已隐藏第 ' + start + ' 到第 ' + end + ' 层');
+        }));
+        const rangeRow = element('div', { className: 'wpt-controls wpt-floor-settings', hidden: true },
+            element('label', {}, '从楼层', startFloor),
+            element('label', {}, '到楼层', endFloor), hideRange);
+        const viewRow = element('div', { className: 'wpt-controls wpt-floor-settings' },
+            element('label', {}, '每页层数', pageSizeChoice),
+            element('label', {}, '预览字数', previewLength));
         const content = element('div', { className: 'wpt-floor-manager' },
             element('div', { className: 'wpt-floor-heading' }, heading, count),
             element('div', { className: 'wpt-controls' }, search, clearSearch),
             element('div', { className: 'wpt-floor-controls' },
                 element('div', { className: 'wpt-controls', ariaLabel: '按发言者筛选' }, ...filters),
                 element('div', { className: 'wpt-controls' }, previous, pageLabel, next)),
-            list);
+            viewRow, rangeRow, list);
+
+        function saveView() {
+            try { localStorage.setItem(floorViewKey, JSON.stringify(view)); } catch { /* preferences remain available for this session */ }
+        }
+        pageSizeChoice.addEventListener('change', () => {
+            view.pageSize = Number(pageSizeChoice.value);
+            saveView();
+            render(true);
+        });
+        previewLength.addEventListener('change', () => {
+            if (!previewLength.value || !previewLength.checkValidity()) {
+                previewLength.value = String(view.previewLength);
+                return;
+            }
+            view.previewLength = previewLength.valueAsNumber;
+            saveView();
+            render();
+        });
 
         function currentChat() {
             const live = globalThis.SillyTavern?.getContext?.();
@@ -154,8 +219,10 @@ export async function openFloorManager() {
             const speaker = message.name || (message.is_user ? live.name1 : live.name2) || '未知发言者';
             const summary = element('summary', {},
                 element('strong', { textContent: '#' + index }),
-                element('span', { textContent: speaker + (message.is_system ? ' · 已隐藏' : '') }),
-                element('span', { className: 'wpt-floor-snippet', textContent: excerpt(previewText(message), query) }));
+                element('span', { textContent: speaker + (message.is_system ? ' · 已隐藏' : '') }));
+            if (view.previewLength) summary.append(element('span', {
+                className: 'wpt-floor-snippet', textContent: excerpt(previewText(message), query, view.previewLength),
+            }));
             const details = element('details', { className: 'wpt-floor-row', open: locate || expanded.has(index) }, summary);
             function expand() {
                 if (!details.open || details.childElementCount > 1) return;
@@ -188,6 +255,7 @@ export async function openFloorManager() {
 
         function render(reset = false, pageDelta = 0) {
             const live = currentChat();
+            const { pageSize } = view;
             const query = search.value.trim().toLowerCase();
             const numeric = /^\d+$/.test(query) ? Number(query) : -1;
             const located = live.chat[numeric];
@@ -215,6 +283,10 @@ export async function openFloorManager() {
             previous.disabled = page === 0;
             next.disabled = page === pages - 1;
             for (const control of filters) control.setAttribute('aria-pressed', String(control.dataset.filter === filter));
+            rangeRow.hidden = filter !== 'hidden';
+            const maximum = String(Math.max(0, live.chat.length - 1));
+            startFloor.max = endFloor.max = maximum;
+            endFloor.placeholder = maximum;
         }
 
         const chatChanged = ctx.eventTypes?.CHAT_CHANGED;

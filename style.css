@@ -27,6 +27,10 @@
 .wpt-floor-heading, .wpt-floor-controls { display: flex; align-items: center; justify-content: space-between; gap: 7px; flex-wrap: wrap; }
 .wpt-floor-heading h3 { margin-block: 0; }
 .wpt-floor-manager .wpt-controls { margin: 0; }
+.wpt-floor-settings > label { display: flex; align-items: center; gap: 4px; }
+.wpt-floor-settings input[type="number"] { flex: 0 1 auto; width: 5.5em; }
+.wpt-floor-settings select { flex: 0 1 auto; width: auto; }
+.wpt-floor-settings[hidden] { display: none !important; }
 .wpt-floor-controls [aria-pressed="true"] { outline: 1px solid var(--SmartThemeQuoteColor, currentColor); }
 .wpt-floor-list { max-height: min(54vh, 36rem); overflow: auto; overscroll-behavior: contain; }
 .wpt-floor-row { margin-block: 0 4px; padding: 6px; background: var(--SmartThemeChatTintColor, var(--SmartThemeBlurTintColor)); }

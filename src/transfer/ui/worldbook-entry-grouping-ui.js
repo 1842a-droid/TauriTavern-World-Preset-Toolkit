@@ -110,7 +110,6 @@ function computeSignature(worldbookName, orderedUids, groupings) {
       g?.startUid ?? '',
       g?.endUid ?? '',
       g.memberUids.join(','),
-      g.enabledCount,
       g?.mode ?? '',
       g?.unresolved ? '1' : '0',
       typeof g?.legacyStartIndex === 'number' ? String(g.legacyStartIndex) : '',
@@ -135,6 +134,43 @@ function applyGroupVisibility($list, groupId, isExpanded) {
   $list.find('.world_entry[data-pt-wi-group]').each(function () {
     if (this.dataset.ptWiGroup === groupId) this.style.display = isExpanded ? '' : 'none';
   });
+}
+
+function syncGroupSwitch(button, grouping) {
+  const { enabledCount, memberUids } = grouping;
+  const allEnabled = memberUids.length > 0 && enabledCount === memberUids.length;
+  const label = allEnabled ? '整组关闭' : '整组开启';
+  button.attr({
+    title: label,
+    'aria-label': label,
+    'aria-pressed': enabledCount > 0 && !allEnabled ? 'mixed' : String(allEnabled),
+  });
+  button.find('i').toggleClass('fa-toggle-on', allEnabled).toggleClass('fa-toggle-off', !allEnabled);
+}
+
+function updateEntrySwitch(row, active) {
+  row.classList.toggle('disabledWIEntry', !active);
+  const control = row.querySelector('[name="entryKillSwitch"]');
+  control?.classList.toggle('fa-toggle-on', active);
+  control?.classList.toggle('fa-toggle-off', !active);
+}
+
+function getLiveEditorDocument(worldbookName, row, cache) {
+  const control = row?.querySelector('[name="entryKillSwitch"]');
+  if (!row?.isConnected || getCurrentWorldbookName() !== worldbookName) throw new Error('当前世界书已切换');
+  if (!control || !(cache instanceof Map)) return null;
+  const $ = getJQuery();
+  const uid = getUidFromWorldEntryEl(row);
+  const pageEntry = $('#world_info_pagination').data('pagination')?.currentPageData?.find(entry => String(entry.uid) === uid);
+  const cached = Map.prototype.get.call(cache, worldbookName);
+  if (pageEntry && cached?.entries[uid] === pageEntry) return cached;
+  // An untouched editor owns a separate document. A reversible native toggle
+  // stages that document in the cache before the immediate batch save.
+  const $control = $(control);
+  $control.triggerHandler('click');
+  $control.triggerHandler('click');
+  const live = Map.prototype.get.call(cache, worldbookName);
+  return !pageEntry || live?.entries[uid] === pageEntry ? live : null;
 }
 
 function buildGroupedUidsSetFromDom($list) {
@@ -185,8 +221,16 @@ async function applyGroupingToList() {
     }
     const signature = computeSignature(worldbookName, orderedUids, groupings);
     const visibleGroups = groupWorldEntryRows(orderedUids, groupings);
+    const headers = $list.find('.pt-wi-entry-group-header');
     if (signature === lastAppliedSignature && lastAppliedListNode === $list[0] &&
-        $list.find('.pt-wi-entry-group-header').length === visibleGroups.length) return;
+        headers.length === visibleGroups.length) {
+      const groupsById = new Map(groupings.map(group => [String(group.id), group]));
+      headers.each(function () {
+        const group = groupsById.get(this.dataset.ptWiGroup);
+        if (group) syncGroupSwitch($(this).find('.pt-entry-group-toggle-all-btn'), group);
+      });
+      return;
+    }
     cleanupGroupingUi($list);
 
     const uidToEl = new Map();
@@ -226,20 +270,19 @@ async function applyGroupingToList() {
 
       $header.find('.pt-entry-group-name').text(grouping?.name || '分组');
       $header.find('.pt-entry-group-count').text(String(memberCount));
-      const allEnabled = memberCount > 0 && grouping.enabledCount === memberCount;
-      const toggleText = allEnabled ? '整组关闭' : '整组开启';
       const groupToggle = $header.find('.pt-entry-group-toggle-all-btn')
-        .attr({
-          title: toggleText,
-          'aria-label': toggleText,
-          'aria-pressed': grouping.enabledCount > 0 && !allEnabled ? 'mixed' : String(allEnabled),
-        })
         .prop('disabled', !memberCount)
         .on('click', async function () {
           if (this.disabled) return;
           this.disabled = true;
           try {
-            await toggleWorldbookEntryGroup(worldbookName, groupId);
+            const active = await toggleWorldbookEntryGroup(worldbookName, groupId,
+              cache => getLiveEditorDocument(worldbookName, firstEl, cache));
+            if ($header[0].isConnected && getCurrentWorldbookName() === worldbookName) {
+              const members = new Set(grouping.memberUids);
+              for (const [uid, row] of uidToEl) if (members.has(uid)) updateEntrySwitch(row, active);
+              syncGroupSwitch(groupToggle, { ...grouping, enabledCount: active ? memberCount : 0 });
+            }
             queueApplyGrouping();
           } catch (error) {
             notify.error(error.message, undefined, { escapeHtml: true });
@@ -247,7 +290,7 @@ async function applyGroupingToList() {
             this.disabled = false;
           }
         });
-      groupToggle.find('i').addClass(allEnabled ? 'fa-toggle-on' : 'fa-toggle-off');
+      syncGroupSwitch(groupToggle, grouping);
 
       $header.attr('data-pt-wi-group', groupId);
 
