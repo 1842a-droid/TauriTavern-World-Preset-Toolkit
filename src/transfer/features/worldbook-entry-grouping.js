@@ -70,7 +70,10 @@ export async function getAllWorldbookEntryGroupings(name, visibleOrder) {
     !Array.isArray(raw[index]?.memberUids) || group.memberUids.length !== raw[index].memberUids.length))) {
     await saveEntryGroups(mod, name, data, groups);
   }
-  return groups;
+  return groups.map(group => ({
+    ...group,
+    enabledCount: group.memberUids.filter(uid => !data.entries[uid].disable).length,
+  }));
 }
 
 async function editEntryGroups(name, edit) {
@@ -78,8 +81,7 @@ async function editEntryGroups(name, edit) {
   const data = await mod.loadWorldInfo(name);
   if (!data?.entries) throw new Error('无法读取世界书');
   const groups = readEntryGroups(data);
-  edit(groups);
-  await saveEntryGroups(mod, name, data, groups);
+  await saveEntryGroups(mod, name, data, edit(groups, data) ?? groups);
 }
 
 async function saveEntryGroups(mod, name, data, groups) {
@@ -120,6 +122,44 @@ export function removeWorldbookEntryGrouping(name, groupId) {
     if (index === -1) throw new Error('分组已变更');
     groups.splice(index, 1);
   });
+}
+
+export function assignWorldEntryToGroup(groups, uid, groupId) {
+  const key = String(uid);
+  if (groupId !== null && !groups.some(group => group.id === groupId)) throw new Error('目标分组已变更');
+  return groups.map(group => {
+    if (group.id === groupId) return withMembers(group, [...new Set([...group.memberUids, key])]);
+    return withMembers(group, group.memberUids.filter(member => member !== key));
+  });
+}
+
+export function moveWorldbookEntryToGroup(name, uid, groupId) {
+  return editEntryGroups(name, (groups, data) => {
+    if (!Object.hasOwn(data.entries, uid)) throw new Error('条目已变更');
+    return assignWorldEntryToGroup(groups, uid, groupId);
+  });
+}
+
+export async function toggleWorldbookEntryGroup(name, groupId) {
+  const mod = await getWorldInfoModule();
+  const before = await mod.loadWorldInfo(name);
+  if (!before?.entries) throw new Error('无法读取世界书');
+  const group = readEntryGroups(before).find(item => item.id === groupId);
+  if (!group?.memberUids.length) throw new Error('分组没有可切换的条目');
+  const data = structuredClone(before);
+  const enable = group.memberUids.some(uid => data.entries[uid].disable);
+  for (const uid of group.memberUids) {
+    const entry = data.entries[uid];
+    entry.disable = !enable;
+    mod.setWIOriginalDataValue(data, entry.uid, 'enabled', enable);
+  }
+  try {
+    await mod.saveWorldInfo(name, data, true);
+  } catch (error) {
+    restoreBook(data, before);
+    throw error;
+  }
+  mod.reloadEditor(name);
 }
 
 export function prepareWorldGroupMove(source, target, groupId) {

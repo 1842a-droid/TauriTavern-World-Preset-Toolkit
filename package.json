@@ -4,15 +4,17 @@
     "@codemirror/language": "^6.13.1",
     "@codemirror/state": "^6.7.6",
     "@codemirror/view": "^6.44.2",
+    "@zumer/snapdom": "2.22.0",
     "esbuild": "^0.28.2"
   },
   "name": "tauritavern-world-preset-toolkit",
-  "version": "1.5.8",
+  "version": "1.6.0",
   "type": "module",
   "private": true,
   "scripts": {
-    "build": "npm run build:editor && npm run build:transfer",
+    "build": "npm run build:editor && npm run build:transfer && npm run build:floor-shot",
     "build:transfer": "esbuild src/transfer/index.js --bundle --format=esm --minify --legal-comments=none --target=es2022 --external:/scripts/* --external:/script.js --outfile=modules/transfer.bundle.js",
-    "build:editor": "esbuild src/editor.js --bundle --format=esm --minify --legal-comments=none --target=es2022 --outfile=modules/editor.bundle.js"
+    "build:editor": "esbuild src/editor.js --bundle --format=esm --minify --legal-comments=none --target=es2022 --outfile=modules/editor.bundle.js",
+    "build:floor-shot": "esbuild src/floor-shot.js --bundle --format=esm --minify --legal-comments=none --target=es2022 --outfile=modules/floor-shot.bundle.js"
   }
 }

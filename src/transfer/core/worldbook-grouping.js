@@ -747,12 +747,14 @@ function ensureNativePresetSelector() {
   if (!$select.data('select2')) {
     $select.select2({
       width: '100%',
+      dropdownParent: $select.closest('#left-nav-panel').length ? $select.closest('#left-nav-panel') : $(document.body),
       minimumResultsForSearch: 0,
       searchInputPlaceholder: '搜索预设…',
     });
   }
   injectWorldbookGroupingUiStyles();
   $select.addClass('wpt-native-preset-select');
+  $select.data('select2')?.dropdown?.$search?.off('click.wptDrawerSearch').on('click.wptDrawerSearch', event => event.stopPropagation());
   installSelect2GroupingHandlers($select[0]);
   bindSelect2AutoClose('left-nav-panel', { requiredClass: 'openDrawer' });
   return $select;

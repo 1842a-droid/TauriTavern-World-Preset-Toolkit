@@ -3,9 +3,9 @@
   "loading_order": 10,
   "requires": [],
   "optional": [],
-  "js": "index.js?ver=1.5.8",
-  "css": "style.css?ver=1.5.8",
+  "js": "index.js?ver=1.6.0",
+  "css": "style.css?ver=1.6.0",
   "author": "1842a-droid",
-  "version": "1.5.8",
+  "version": "1.6.0",
   "homePage": "https://github.com/1842a-droid/TauriTavern-World-Preset-Toolkit"
 }

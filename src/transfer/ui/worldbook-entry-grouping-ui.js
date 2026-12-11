@@ -1,11 +1,14 @@
-import { ensureViewportCssVars, getJQuery } from '../core/utils.js';
+import { ensureViewportCssVars, getJQuery, getSillyTavernContext } from '../core/utils.js';
 import { notify } from '../core/notify.js';
 import {
   addWorldbookEntryGrouping,
   getAllWorldbookEntryGroupings,
   groupWorldEntryRows,
+  moveWorldbookEntryToGroup,
   moveWorldbookEntryGrouping,
+  readEntryGroups,
   removeWorldbookEntryGrouping,
+  toggleWorldbookEntryGroup,
   updateWorldbookEntryGrouping,
 } from '../features/worldbook-entry-grouping.js';
 import { CommonStyles } from '../styles/common-styles.js';
@@ -107,6 +110,7 @@ function computeSignature(worldbookName, orderedUids, groupings) {
       g?.startUid ?? '',
       g?.endUid ?? '',
       g.memberUids.join(','),
+      g.enabledCount,
       g?.mode ?? '',
       g?.unresolved ? '1' : '0',
       typeof g?.legacyStartIndex === 'number' ? String(g.legacyStartIndex) : '',
@@ -205,6 +209,9 @@ async function applyGroupingToList() {
           <span class="pt-entry-group-toggle" aria-hidden="true"></span>
           <span class="pt-entry-group-name"></span>
           <span class="pt-entry-group-count"></span>
+          <button type="button" class="menu_button pt-icon-btn pt-entry-group-toggle-all-btn">
+            <i class="fa-solid" aria-hidden="true"></i>
+          </button>
           <button type="button" class="menu_button pt-icon-btn wpt-world-group-move" title="整组移动到另一世界书" aria-label="整组移动到另一世界书">
             <i class="fa-solid fa-right-left"></i>
           </button>
@@ -219,6 +226,28 @@ async function applyGroupingToList() {
 
       $header.find('.pt-entry-group-name').text(grouping?.name || '分组');
       $header.find('.pt-entry-group-count').text(String(memberCount));
+      const allEnabled = memberCount > 0 && grouping.enabledCount === memberCount;
+      const toggleText = allEnabled ? '整组关闭' : '整组开启';
+      const groupToggle = $header.find('.pt-entry-group-toggle-all-btn')
+        .attr({
+          title: toggleText,
+          'aria-label': toggleText,
+          'aria-pressed': grouping.enabledCount > 0 && !allEnabled ? 'mixed' : String(allEnabled),
+        })
+        .prop('disabled', !memberCount)
+        .on('click', async function () {
+          if (this.disabled) return;
+          this.disabled = true;
+          try {
+            await toggleWorldbookEntryGroup(worldbookName, groupId);
+            queueApplyGrouping();
+          } catch (error) {
+            notify.error(error.message, undefined, { escapeHtml: true });
+          } finally {
+            this.disabled = false;
+          }
+        });
+      groupToggle.find('i').addClass(allEnabled ? 'fa-toggle-on' : 'fa-toggle-off');
 
       $header.attr('data-pt-wi-group', groupId);
 
@@ -300,7 +329,7 @@ async function applyGroupingToList() {
 
     lastAppliedSignature = computeSignature(worldbookName, getOrderedUidsFromList(), groupings);
     lastAppliedListNode = $list[0];
-    bindTripleClickEvents();
+    bindRangeSelectionEvents();
   } catch (error) {
     console.warn('读取世界书分组失败', error);
   } finally {
@@ -308,7 +337,7 @@ async function applyGroupingToList() {
   }
 }
 
-function bindTripleClickEvents() {
+function bindRangeSelectionEvents() {
   const $ = getJQuery();
   const $list = findListContainer();
   if (!$list.length) return;
@@ -333,7 +362,7 @@ function bindTripleClickEvents() {
       if (
         $target.is('input,textarea,select,button,a')
         || $target.closest('input,textarea,select,button,a').length
-        || $target.closest('.drag-handle,.inline-drawer-toggle,.inline-drawer-icon,.menu_button,.delete_world_info_entry,.duplicate_world_info_entry').length
+        || $target.closest('.drag-handle,.killSwitch,.inline-drawer-toggle,.inline-drawer-icon,.menu_button,.delete_world_info_entry,.duplicate_world_info_entry').length
       ) {
         return;
       }
@@ -342,11 +371,11 @@ function bindTripleClickEvents() {
 
       if (lastClickedIndex === index) {
         clickCount++;
-        if (clickCount >= 3) {
+        if (clickCount >= 2) {
           resetClickState();
           e.preventDefault();
           e.stopPropagation();
-          showGroupingMenu($item, e.clientX, e.clientY);
+          showGroupingMenu($item, e.clientX);
           return;
         }
       } else {
@@ -373,8 +402,8 @@ function showInputDialog(title, defaultValue, callback) {
       <div style="
         background: ${vars.opaqueBgColor}; color: ${vars.textColor}; padding: 20px; border-radius: 12px;
         min-width: 300px; box-shadow: 0 4px 20px rgba(0,0,0,0.3);">
-        <div style="font-weight: 600; margin-bottom: 12px; white-space: nowrap;">${title}</div>
-        <input type="text" class="dialog-input" value="${String(defaultValue ?? '')}" style="
+        <div class="dialog-title" style="font-weight: 600; margin-bottom: 12px; white-space: nowrap;"></div>
+        <input type="text" class="dialog-input" style="
           width: 100%; padding: 8px; border: 1px solid ${vars.borderColor};
           border-radius: 6px; background: ${vars.inputBg}; color: ${vars.textColor};
           margin-bottom: 12px;">
@@ -385,6 +414,8 @@ function showInputDialog(title, defaultValue, callback) {
       </div>
     </div>
   `);
+  dialog.find('.dialog-title').text(title);
+  dialog.find('.dialog-input').val(String(defaultValue ?? ''));
 
   const $panel = findPanelContainer();
   ($panel.length ? $panel : $('body')).append(dialog);
@@ -406,7 +437,7 @@ function showInputDialog(title, defaultValue, callback) {
   });
 }
 
-function showGroupingMenu($item, x, y) {
+function showGroupingMenu($item, x) {
   const $ = getJQuery();
   const worldbookName = getCurrentWorldbookName();
   if (!worldbookName) return;
@@ -415,13 +446,14 @@ function showGroupingMenu($item, x, y) {
   if (!uid) return;
 
   $('.entry-grouping-menu').remove();
+  $(document).off('click.pt-wi-grouping-menu');
 
   const vars = CommonStyles.getVars();
   const hasMarks = tempMarks.start !== null || tempMarks.end !== null;
 
   const menu = $(`
     <div class="entry-grouping-menu pt-world-range-menu" style="
-      position: fixed; left: ${x}px; top: ${y}px;
+      position: fixed;
       background: ${vars.opaqueBgColor}; color: ${vars.textColor}; border: 1px solid ${vars.borderColor};
       border-radius: 8px; box-shadow: 0 4px 12px rgba(0,0,0,0.15);
       z-index: 10004; padding: 4px; min-width: 140px;">
@@ -431,14 +463,21 @@ function showGroupingMenu($item, x, y) {
     </div>
   `);
 
-  const $panel = findPanelContainer();
-  ($panel.length ? $panel : $('body')).append(menu);
+  $('body').append(menu);
 
   menu.on('pointerdown mousedown click', (e) => e.stopPropagation());
 
-  const menuRect = menu[0].getBoundingClientRect();
-  if (menuRect.right > window.innerWidth) menu.css('left', (x - menuRect.width) + 'px');
-  if (menuRect.bottom > window.innerHeight) menu.css('top', (y - menuRect.height) + 'px');
+  const viewport = window.visualViewport;
+  const left = (viewport?.offsetLeft ?? 0) + 6;
+  const top = (viewport?.offsetTop ?? 0) + 6;
+  const right = left + (viewport?.width ?? window.innerWidth) - 12;
+  const bottom = top + (viewport?.height ?? window.innerHeight) - 12;
+  const anchor = $item[0].getBoundingClientRect();
+  const { width, height } = menu[0].getBoundingClientRect();
+  menu.css({
+    left: Math.max(left, Math.min(x, right - width)),
+    top: Math.max(top, Math.min(anchor.top, bottom - height)),
+  });
 
   menu.find('.menu-item').hover(
     function () { $(this).css('background', vars.sectionBg); },
@@ -518,6 +557,7 @@ function showGroupingMenu($item, x, y) {
   });
 
   setTimeout(() => {
+    if (!menu[0].isConnected) return;
     $(document).one('click.pt-wi-grouping-menu', (e) => {
       if (!$(e.target).closest('.entry-grouping-menu').length) {
         menu.remove();
@@ -527,9 +567,84 @@ function showGroupingMenu($item, x, y) {
   }, 100);
 }
 
+async function openEntryMoveDialog(worldbookName, uid) {
+  const api = await getWorldInfoModule();
+  const data = await api.loadWorldInfo(worldbookName);
+  const entry = data?.entries?.[uid];
+  if (!entry) throw new Error('条目已变更');
+  const groups = readEntryGroups(data);
+  const current = groups.find(group => group.memberUids.includes(uid));
+  const destinations = groups.filter(group => group.id !== current?.id);
+  const otherBooks = api.world_names.filter(name => name !== worldbookName);
+  const groupSelect = select([['', '请选择目标分组'], ...destinations.map(group => [group.id, group.name])], '');
+  const worldSelect = select([['', '请选择目标世界书'], ...otherBooks.map(name => [name, name])], '');
+  const content = element('div', { className: 'wpt-world-entry-move' },
+    element('h3', { textContent: entry.comment || '移动或复制条目' }),
+    element('p', { textContent: '当前分组 · ' + (current?.name ?? '未分组') }));
+  const { Popup, POPUP_TYPE, POPUP_RESULT } = await import('/scripts/popup.js');
+  const { CUSTOM1: move, CUSTOM2: copy, CUSTOM3: assign, CUSTOM4: ungroup } = POPUP_RESULT;
+  const buttons = [];
+  if (destinations.length) {
+    content.append(element('label', {}, '本书内的分组', groupSelect));
+    buttons.push({ text: '移动到分组', result: assign });
+  }
+  if (current) buttons.push({ text: '移出分组', result: ungroup });
+  if (otherBooks.length) {
+    content.append(element('label', {}, '另一部世界书', worldSelect));
+    buttons.push({ text: '移动到世界书', result: move }, { text: '复制到世界书', result: copy });
+  }
+  if (!buttons.length) {
+    notify.info('当前没有可移动的分组或目标世界书');
+    return;
+  }
+  const popup = new Popup(content, POPUP_TYPE.CONFIRM, '', {
+    leftAlign: true,
+    okButton: false,
+    cancelButton: '取消',
+    customButtons: buttons,
+    onClosing: ({ result }) => {
+      if (result === assign && !groupSelect.value) {
+        notify.info('请选择目标分组');
+        return false;
+      }
+      if ((result === move || result === copy) && !worldSelect.value) {
+        notify.info('请选择目标世界书');
+        return false;
+      }
+      return true;
+    },
+  });
+  popup.okButton.style.display = 'none';
+  const result = await popup.show();
+  if (result === assign || result === ungroup) {
+    await moveWorldbookEntryToGroup(worldbookName, uid, result === assign ? groupSelect.value : null);
+    queueApplyGrouping();
+    notify.success(result === assign ? '条目已移入分组' : '条目已移出分组');
+  } else if (result === move || result === copy) {
+    await api.moveWorldInfoEntry(worldbookName, worldSelect.value, uid, { deleteOriginal: result === move });
+  }
+}
+
+function interceptEntryMove(event) {
+  const button = event.target.closest?.('.move_entry_button');
+  const row = button?.closest('.world_entry');
+  const name = button?.dataset.currentWorld || getCurrentWorldbookName();
+  if (!row || !name) return;
+  const uid = getUidFromWorldEntryEl(row);
+  if (!uid) return;
+  event.preventDefault();
+  event.stopImmediatePropagation();
+  void openEntryMoveDialog(name, uid).catch(error => notify.error(error.message, undefined, { escapeHtml: true }));
+}
+
+function onWorldbookUpdated(name) {
+  if (name === getCurrentWorldbookName()) queueApplyGrouping();
+}
+
 function setupListObserver() {
   const $list = findListContainer();
   if (!$list.length) return;
+  $list[0].addEventListener('click', interceptEntryMove, true);
 
   if (listObserver) {
     try { listObserver.disconnect(); } catch { /* ignore */ }
@@ -573,6 +688,8 @@ async function tryInit() {
 export function initWorldbookEntryGroupingUi() {
   if (enabled) return;
   enabled = true;
+  const ctx = getSillyTavernContext();
+  if (ctx.eventTypes?.WORLDINFO_UPDATED) ctx.eventSource.on(ctx.eventTypes.WORLDINFO_UPDATED, onWorldbookUpdated);
 
   const attempt = async () => {
     if (!enabled) return;
@@ -603,10 +720,13 @@ export function destroyWorldbookEntryGroupingUi() {
   }
 
   try {
+    const ctx = getSillyTavernContext();
+    if (ctx.eventTypes?.WORLDINFO_UPDATED) ctx.eventSource.removeListener(ctx.eventTypes.WORLDINFO_UPDATED, onWorldbookUpdated);
     const $ = getJQuery();
     $('#world_editor_select').off('change.pt-wi-entry-grouping');
     const $list = findListContainer();
     if ($list?.length) {
+      $list[0].removeEventListener('click', interceptEntryMove, true);
       $list.off('sortstop.pt-wi-entry-grouping');
       $list.find('.world_entry').off('click.pt-wi-entry-grouping');
       cleanupGroupingUi($list);

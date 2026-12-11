@@ -1,10 +1,19 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readEntryGroups, prepareWorldGroupMove, groupWorldEntryRows } from '../src/transfer/features/worldbook-entry-grouping.js';
+import { readEntryGroups, prepareWorldGroupMove, groupWorldEntryRows, assignWorldEntryToGroup } from '../src/transfer/features/worldbook-entry-grouping.js';
 
 function book(entries, groups) {
     return { entries, extensions: { presetTransfer: { worldbookEntryGrouping: groups }, other: true } };
 }
+
+test('单条可在组间移动和移出，原组和其他成员保留', () => {
+    const groups = [{ id: 'a', memberUids: ['1'] }, { id: 'b', memberUids: ['2'] }];
+    const moved = assignWorldEntryToGroup(groups, '1', 'b');
+    assert.deepEqual(moved.map(group => group.memberUids), [[], ['2', '1']]);
+    assert.deepEqual(assignWorldEntryToGroup(moved, '1', null).map(group => group.memberUids), [[], ['2']]);
+    assert.deepEqual(groups[0].memberUids, ['1']);
+    assert.throws(() => assignWorldEntryToGroup(groups, '1', 'missing'), /目标分组/);
+});
 
 test('分组连续显示，并保持当前页面在每组内部的排序', () => {
     const a = { id: 'a', memberUids: ['1', '3', '8'] };

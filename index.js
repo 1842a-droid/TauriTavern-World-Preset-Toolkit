@@ -1,6 +1,7 @@
-import { applyWorldLayoutDefaults, createWorldTools, worldDefaults } from './modules/world.js?v=1.5.7';
-import { createPresetTools, presetDefaults } from './modules/presets.js?v=1.5.7';
+import { applyWorldLayoutDefaults, createWorldTools, worldDefaults } from './modules/world.js?v=1.6.0';
+import { createPresetTools, presetDefaults } from './modules/presets.js?v=1.6.0';
 import { button, element } from './modules/ui.js';
+import { mountFloorMenu, openFloorManager } from './modules/floors.js?v=1.6.0';
 
 const key = 'worldPresetToolkit';
 const title = '世界书与预设工具箱';
@@ -9,9 +10,9 @@ let transferModule;
 
 function getTransfer() {
     if (!transferModule) {
-        const link = element('link', { rel: 'stylesheet', href: new URL('./modules/transfer.bundle.css?v=1.5.7', import.meta.url).href });
+        const link = element('link', { rel: 'stylesheet', href: new URL('./modules/transfer.bundle.css?v=1.6.0', import.meta.url).href });
         document.head.append(link);
-        transferModule = import('./modules/transfer.bundle.js?v=1.5.7').catch(error => {
+        transferModule = import('./modules/transfer.bundle.js?v=1.6.0').catch(error => {
             link.remove();
             transferModule = null;
             throw error;
@@ -83,6 +84,7 @@ function start() {
     }
 
     function mountMenu() {
+        mountFloorMenu(openFloorManager);
         const host = document.getElementById('extensions_settings2') ?? document.getElementById('extensions_settings');
         if (!host || document.getElementById(drawerId)) return;
         const toggle = element('div', { className: 'inline-drawer-toggle inline-drawer-header interactable', tabIndex: 0 },
@@ -146,7 +148,9 @@ function start() {
                 && !target.closest('.wpt-row-extra, .wpt-group-header, .wpt-prompt-toolbar, .wpt-favorite-group')) changedPreset = true;
             if (changedWorld && changedPreset) break;
         }
-        if (changedWorld || changedPreset || !document.getElementById(drawerId)) schedule(changedWorld, changedPreset);
+        const floorMenuReady = document.getElementById('extensionsMenu') &&
+            !document.querySelector('#wpt-floor-manager, #bai_bai_toolkit_floor_directory_button');
+        if (changedWorld || changedPreset || floorMenuReady || !document.getElementById(drawerId)) schedule(changedWorld, changedPreset);
     }).observe(document.body, { childList: true, subtree: true });
 
     for (const type of ['APP_READY', 'SETTINGS_LOADED', 'OAI_PRESET_CHANGED_AFTER', 'CHAT_CHANGED']) {
