@@ -231,7 +231,8 @@ export function createPresetTools(ctx, settings) {
         return element('div', {},
             element('fieldset', { className: 'wpt-preset-fieldset' }, element('legend', { textContent: '预设优化' }), controls),
             text('点条目右侧的「⋯」展开操作。双击条目空白处，可以标记分组首尾或移动单条。'),
-            makeLibrary());
+            makeLibrary(),
+            backup.render(save));
     }
 
     function makeLibrary(open = false) {
@@ -273,5 +274,5 @@ export function createPresetTools(ctx, settings) {
         openai = module;
         update();
     }).catch(error => console.warn('[世界书与预设工具箱] 无法连接聊天补全预设', error));
-    return { render, update, renderBackups: backup.render };
+    return { render, update };
 }

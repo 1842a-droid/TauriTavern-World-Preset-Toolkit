@@ -157,15 +157,18 @@ export function createBackupTools(getManager, settings) {
         }
 
         query.addEventListener('input', () => void refresh().catch(error => notify(error.message, 'error')));
-        void refresh().catch(error => list.replaceChildren(text(error.message)));
-        return element('div', {},
-            section('预设备份',
-                setting(settings, 'autoBackup', '成功保存预设后自动备份', save),
-                setting(settings, 'backupCleanup', '自动清理较早的无备注备份', save),
-                setting(settings, 'backupKeep', '普通备份保留数量', save),
-                text('备份保存在这个设备的酒馆浏览器数据中。手动备份带有备注。'),
-                element('div', { className: 'wpt-controls' }, manual, button('刷新备份', refresh)),
-                query, list));
+        const view = section('预设备份',
+            setting(settings, 'autoBackup', '成功保存预设后自动备份', save),
+            setting(settings, 'backupCleanup', '自动清理较早的无备注备份', save),
+            setting(settings, 'backupKeep', '普通备份保留数量', save),
+            text('备份保存在这个设备的酒馆浏览器数据中。手动备份带有备注。'),
+            element('div', { className: 'wpt-controls' }, manual, button('刷新备份', refresh)),
+            query, list);
+        view.open = false;
+        view.addEventListener('toggle', () => {
+            if (view.open) void refresh().catch(error => list.replaceChildren(text(error.message)));
+        });
+        return view;
     }
     return { render, update };
 }

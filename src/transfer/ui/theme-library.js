@@ -139,10 +139,12 @@ export function mountThemeLibrary(host) {
       if (expanded) expandedThemes.push(...visible);
       const heading = element('div', { className: 'wpt-theme-group-heading' });
       const actions = element('div', { className: 'wpt-theme-group-actions' });
-      const label = (name || '未分组') + '（' + visible.length + '）';
+      const label = element('strong', { textContent: name || '未分组' });
+      const count = element('small', { className: 'wpt-group-count', textContent: `(${visible.length})` });
       if (name) {
-        const toggle = button((expanded ? '▾ ' : '▸ ') + label, () => setThemeGroupCollapsed(name, expanded));
-        toggle.classList.add('wpt-theme-group-title');
+        const toggle = button('', () => setThemeGroupCollapsed(name, expanded), name);
+        toggle.className = 'wpt-group-title';
+        toggle.append(label, count);
         toggle.setAttribute('aria-expanded', String(expanded));
         toggle.disabled = Boolean(query);
         heading.append(toggle);
@@ -154,7 +156,7 @@ export function mountThemeLibrary(host) {
           const ok = ctx?.callGenericPopup && ctx.POPUP_TYPE ? await ctx.callGenericPopup(element('p', {textContent:msg}), ctx.POPUP_TYPE.CONFIRM) === 1 : confirm(msg);
           if (ok) deleteGroup(name);
         }));
-      } else heading.append(element('strong', { className: 'wpt-theme-group-title', textContent: label }));
+      } else heading.append(element('div', { className: 'wpt-group-title' }, label, count));
       if (visible.length) {
         const allSelected = visible.every(id => selected.has(id));
         actions.append(button(allSelected ? '取消全选' : '全选本组', () => {
@@ -166,7 +168,7 @@ export function mountThemeLibrary(host) {
         }));
       }
       heading.append(actions);
-      const card = element('section', { className: 'wpt-section wpt-theme-group-card' }, heading);
+      const card = element('section', { className: 'wpt-theme-group-card' }, heading);
       if (expanded) for (const id of visible) {
         const box = element('input', { type: 'checkbox', checked: selected.has(id) });
         box.onchange = () => {

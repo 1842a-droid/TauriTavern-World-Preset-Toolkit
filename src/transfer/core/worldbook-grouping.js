@@ -74,43 +74,7 @@ function injectWorldbookGroupingUiStyles() {
       display: none !important;
     }
 
-    .select2-results .pt-wb-group > .select2-results__group {
-      cursor: pointer;
-      display: flex;
-      align-items: center;
-      gap: 6px;
-      user-select: none;
-    }
-    .select2-results .pt-wb-group[data-pt-collapsible="0"] > .select2-results__group {
-      cursor: default;
-    }
-    .select2-results .pt-wb-group > .select2-results__group::before {
-      content: "\\25B6";
-      transform: rotate(90deg);
-      transition: transform 0.15s ease;
-      opacity: 0.85;
-    }
-    .select2-results .pt-wb-group[data-pt-collapsible="0"] > .select2-results__group::before {
-      display: none;
-    }
-    .select2-results .pt-wb-group:not(.is-expanded) > .select2-results__group::before {
-      transform: rotate(0deg);
-    }
-    .select2-results .pt-wb-group > .select2-results__group .pt-wb-group-title {
-      flex: 1;
-      min-width: 0;
-      overflow: hidden;
-      text-overflow: ellipsis;
-      white-space: nowrap;
-    }
-    .select2-results .pt-wb-group > .select2-results__group .pt-wb-group-count {
-      flex: 0 0 auto;
-      margin-left: auto;
-      color: var(--pt-tip, inherit);
-      font-weight: 500;
-    }
     .select2-results .pt-wb-group.pt-wb-subgroup > .select2-results__group {
-      font-weight: 600;
       opacity: 0.95;
     }
     .select2-results .pt-wb-group.pt-wb-subgroup .select2-results__options--nested .select2-results__option {
