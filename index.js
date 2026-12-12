@@ -1,7 +1,7 @@
-import { applyWorldLayoutDefaults, createWorldTools, worldDefaults } from './modules/world.js?v=1.6.2';
-import { createPresetTools, presetDefaults } from './modules/presets.js?v=1.6.2';
+import { applyWorldLayoutDefaults, createWorldTools, worldDefaults } from './modules/world.js?v=1.6.3';
+import { createPresetTools, presetDefaults } from './modules/presets.js?v=1.6.3';
 import { button, element } from './modules/ui.js';
-import { mountFloorMenu, openFloorManager } from './modules/floors.js?v=1.6.2';
+import { mountFloorMenu, openFloorManager } from './modules/floors.js?v=1.6.3';
 
 const key = 'worldPresetToolkit';
 const title = '世界书与预设工具箱';
@@ -10,9 +10,9 @@ let transferModule;
 
 function getTransfer() {
     if (!transferModule) {
-        const link = element('link', { rel: 'stylesheet', href: new URL('./modules/transfer.bundle.css?v=1.6.2', import.meta.url).href });
+        const link = element('link', { rel: 'stylesheet', href: new URL('./modules/transfer.bundle.css?v=1.6.3', import.meta.url).href });
         document.head.append(link);
-        transferModule = import('./modules/transfer.bundle.js?v=1.6.2').catch(error => {
+        transferModule = import('./modules/transfer.bundle.js?v=1.6.3').catch(error => {
             link.remove();
             transferModule = null;
             throw error;
@@ -57,7 +57,7 @@ function start() {
         ['预设', () => preset.render(save)],
         ['备份', () => preset.renderBackups(save)],
         ['转移', () => (transferTab ??= element('div', {},
-            element('div', { className: 'wpt-controls' },
+            element('div', { className: 'wpt-transfer-actions' },
                 button('预设转移', async () => (await getTransfer()).openTransfer('preset')),
                 button('世界书转移', async () => (await getTransfer()).openTransfer('worldbook'))),
             transferSettings))],

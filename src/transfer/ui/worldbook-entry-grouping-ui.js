@@ -13,6 +13,7 @@ import {
 } from '../features/worldbook-entry-grouping.js';
 import { CommonStyles } from '../styles/common-styles.js';
 import { getWorldInfoModule } from '../core/worldbook-api.js';
+import { mountWorldbookDialogSelect } from '../core/worldbook-grouping.js';
 import { element, select } from '../../../modules/ui.js';
 
 const tempMarks = { start: null, end: null };
@@ -316,11 +317,11 @@ async function applyGroupingToList() {
           if (!choices.length) throw new Error('没有其他可用的世界书');
           const target = select([['', '请选择目标世界书'], ...choices.map(name => [name, name])], '');
           const { Popup, POPUP_RESULT } = await import('/scripts/popup.js');
-          const content = element('div', {},
+          const content = element('div', { className: 'wpt-world-entry-move' },
             element('h3', { textContent: '整组移动' }),
             element('p', { textContent: '将「' + grouping.name + '」及其中 ' + memberCount + ' 个条目移到目标世界书' }),
             target);
-          if (await Popup.show.confirm('', content) !== POPUP_RESULT.AFFIRMATIVE || !target.value) return;
+          if (await Popup.show.confirm('', content, worldbookMovePopupHooks(target)) !== POPUP_RESULT.AFFIRMATIVE || !target.value) return;
           const count = await moveWorldbookEntryGrouping(worldbookName, target.value, groupId);
           notify.success('已移动分组及 ' + count + ' 个条目');
         } catch (error) {
@@ -610,6 +611,16 @@ function showGroupingMenu($item, x) {
   }, 100);
 }
 
+function worldbookMovePopupHooks(select) {
+  let dispose;
+  return {
+    onOpen: ({ dlg }) => {
+      if (select.isConnected && !dlg.hasAttribute('closing')) dispose = mountWorldbookDialogSelect(select, dlg);
+    },
+    onClose: () => dispose?.(),
+  };
+}
+
 async function openEntryMoveDialog(worldbookName, uid) {
   const api = await getWorldInfoModule();
   const data = await api.loadWorldInfo(worldbookName);
@@ -641,6 +652,7 @@ async function openEntryMoveDialog(worldbookName, uid) {
     return;
   }
   const popup = new Popup(content, POPUP_TYPE.CONFIRM, '', {
+    ...worldbookMovePopupHooks(worldSelect),
     leftAlign: true,
     okButton: false,
     cancelButton: '取消',

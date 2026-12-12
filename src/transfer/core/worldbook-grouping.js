@@ -15,6 +15,7 @@ const WORLD_EDITOR_DROPDOWN_WIDTH = '470px';
 const WORLD_EDITOR_DROPDOWN_CLASS = 'pt-world-editor-dropdown';
 const NATIVE_PRESET_SELECTOR = '#settings_preset_openai';
 const CHARACTER_WORLD_SELECTORS = '.character_world select:is(.character_world_info_selector, .character_extra_world_info_selector)';
+const NATIVE_WORLD_MOVE_SELECTOR = '#move_entry_target_select';
 
 function getOrCreateCollapseState(selectEl) {
   if (!getOrCreateCollapseState._map) {
@@ -802,69 +803,81 @@ function findWorldbookSelects() {
   };
 }
 
-const characterWorldDialogs = new Map();
-let characterWorldDialogObserver;
+export function mountWorldbookDialogSelect(select, dialog) {
+  const $ = getJQuery();
+  if (typeof $?.fn?.select2 !== 'function') return;
+  const $select = $(select);
+  const injected = !$select.data('select2');
+  if (injected) {
+    $select.select2({
+      width: '100%',
+      dropdownParent: $(dialog),
+      minimumResultsForSearch: 0,
+      searchInputPlaceholder: '搜索世界书…',
+      ...(select.multiple ? { placeholder: '选择附加世界书…', closeOnSelect: false, allowClear: true } : {}),
+    });
+  }
+  injectWorldbookGroupingUiStyles();
+  dialog.classList.add('wpt-worldbook-select-dialog');
+  installSelect2GroupingHandlers(select);
 
-function watchCharacterWorldDialog(dialog) {
-  if (!dialog.matches('dialog.popup') || characterWorldDialogs.has(dialog)) return;
-  const selects = [...dialog.querySelectorAll(CHARACTER_WORLD_SELECTORS)];
+  if (select.matches(NATIVE_WORLD_MOVE_SELECTOR)) {
+    // TauriTavern's native move dialog reads the target in a DOM change listener.
+    $select.on('select2:select.pt-world-move', () => select.dispatchEvent(new Event('change', { bubbles: true })));
+  }
+  const widget = $select.data('select2');
+  return () => {
+    if (widget.isOpen()) widget.close();
+    $select.off('.pt-world-move');
+    uninstallSelect2GroupingHandlers(select);
+    if (injected || !dialog.isConnected) widget.destroy();
+  };
+}
+
+const worldbookDialogs = new Map();
+let worldbookDialogObserver;
+
+function watchWorldbookDialog(dialog) {
+  if (!dialog.matches('dialog.popup') || worldbookDialogs.has(dialog)) return;
+  const selects = [...dialog.querySelectorAll(`${CHARACTER_WORLD_SELECTORS}, ${NATIVE_WORLD_MOVE_SELECTOR}`)];
   if (!selects.length) return;
-  const widgets = [];
+  const disposers = [];
 
   function mount() {
     // TT initializes the desktop auxiliary selector in its onOpen callback,
     // immediately after removing the opening attribute.
-    if (!dialog.open || dialog.hasAttribute('opening') || widgets.length) return;
-    const $ = getJQuery();
-    if (typeof $?.fn?.select2 !== 'function') return;
-    injectWorldbookGroupingUiStyles();
-    dialog.classList.add('wpt-character-world-dialog');
+    if (!dialog.open || dialog.hasAttribute('opening') || dialog.hasAttribute('closing')) return;
     for (const select of selects) {
-      const $select = $(select);
-      const injected = !$select.data('select2');
-      if (injected) {
-        $select.select2({
-          width: '100%',
-          dropdownParent: $(dialog),
-          minimumResultsForSearch: 0,
-          searchInputPlaceholder: '搜索世界书…',
-          ...(select.multiple ? { placeholder: '选择附加世界书…', closeOnSelect: false, allowClear: true } : {}),
-        });
-      }
-      installSelect2GroupingHandlers(select);
-      widgets.push({ select, widget: $select.data('select2'), injected });
+      const dispose = mountWorldbookDialogSelect(select, dialog);
+      if (dispose) disposers.push(dispose);
     }
     openingObserver.disconnect();
   }
 
   const openingObserver = new MutationObserver(mount);
-  characterWorldDialogs.set(dialog, () => {
+  worldbookDialogs.set(dialog, () => {
     openingObserver.disconnect();
-    for (const { select, widget, injected } of widgets) {
-      if (widget?.isOpen()) widget.close();
-      uninstallSelect2GroupingHandlers(select);
-      if (injected || !dialog.isConnected) widget?.destroy();
-    }
-    dialog.classList.remove('wpt-character-world-dialog');
+    for (const dispose of disposers) dispose();
+    dialog.classList.remove('wpt-worldbook-select-dialog');
   });
   openingObserver.observe(dialog, { attributes: true, attributeFilter: ['open', 'opening'] });
   mount();
 }
 
-function watchCharacterWorldDialogs() {
-  if (characterWorldDialogObserver || !document.body) return;
-  characterWorldDialogObserver = new MutationObserver(records => {
+function watchWorldbookDialogs() {
+  if (worldbookDialogObserver || !document.body) return;
+  worldbookDialogObserver = new MutationObserver(records => {
     for (const { addedNodes, removedNodes } of records) {
-      for (const node of addedNodes) if (node instanceof HTMLDialogElement && node.isConnected) watchCharacterWorldDialog(node);
+      for (const node of addedNodes) if (node instanceof HTMLDialogElement && node.isConnected) watchWorldbookDialog(node);
       for (const node of removedNodes) {
-        if (node.isConnected || !characterWorldDialogs.has(node)) continue;
-        characterWorldDialogs.get(node)();
-        characterWorldDialogs.delete(node);
+        if (node.isConnected || !worldbookDialogs.has(node)) continue;
+        worldbookDialogs.get(node)();
+        worldbookDialogs.delete(node);
       }
     }
   });
-  characterWorldDialogObserver.observe(document.body, { childList: true });
-  for (const dialog of document.body.querySelectorAll(':scope > dialog.popup')) watchCharacterWorldDialog(dialog);
+  worldbookDialogObserver.observe(document.body, { childList: true });
+  for (const dialog of document.body.querySelectorAll(':scope > dialog.popup')) watchWorldbookDialog(dialog);
 }
 
 let enabled = false;
@@ -897,7 +910,7 @@ async function tryInit() {
 export function initWorldbookGroupingUi() {
   if (enabled) { void tryInit(); return; }
   enabled = true;
-  watchCharacterWorldDialogs();
+  watchWorldbookDialogs();
   document.addEventListener('pointerdown', ensureWorldSelectorOnInteraction, true);
   document.addEventListener('focusin', ensureWorldSelectorOnInteraction, true);
 
@@ -917,10 +930,10 @@ function ensureWorldSelectorOnInteraction(event) {
 
 export function destroyWorldbookGroupingUi() {
   enabled = false;
-  characterWorldDialogObserver?.disconnect();
-  characterWorldDialogObserver = null;
-  for (const dispose of characterWorldDialogs.values()) dispose();
-  characterWorldDialogs.clear();
+  worldbookDialogObserver?.disconnect();
+  worldbookDialogObserver = null;
+  for (const dispose of worldbookDialogs.values()) dispose();
+  worldbookDialogs.clear();
   document.removeEventListener('pointerdown', ensureWorldSelectorOnInteraction, true);
   document.removeEventListener('focusin', ensureWorldSelectorOnInteraction, true);
   if (retryTimer) {

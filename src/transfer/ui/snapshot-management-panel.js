@@ -1042,7 +1042,7 @@ function ensureSnapshotToolbarButtons() {
 function createSnapshotManagementPanel() {
   return `
     <div class="pt-snapshot-panel">
-      <div class="pt-snapshot-toolbar">
+      <div class="pt-snapshot-toolbar wpt-transfer-actions">
         <button id="pt-snapshot-transfer" class="menu_button" type="button">
           <i class="fa fa-exchange"></i> 导出/导入快照
         </button>

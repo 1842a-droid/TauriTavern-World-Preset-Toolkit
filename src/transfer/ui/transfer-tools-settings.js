@@ -109,117 +109,103 @@ function applyTransferToolsTabKey(tabKey, { persist = true } = {}) {
 function renderPanel() {
   const themeAccentColor = getCssVar('--SmartThemeEmColor', 'currentColor');
   return `
-    <div id="${CONTAINER_ID}" class="extension_container">
-      <div class="inline-drawer">
-        <div class="inline-drawer-toggle inline-drawer-header">
-          <b>转移工具</b>
-          <div class="inline-drawer-icon fa-solid fa-circle-chevron-down down"></div>
+    <div id="${CONTAINER_ID}">
+      <div class="pt-transfer-tools-tabbar" role="tablist" aria-label="转移工具标签页">
+        <button
+          id="pt-transfer-tools-tab-features"
+          type="button"
+          class="pt-transfer-tools-tab menu_button"
+          role="tab"
+          aria-controls="pt-transfer-tools-panel-features"
+          data-pt-tab="features"
+        >功能开关</button>
+        <button
+          id="pt-transfer-tools-tab-snapshots"
+          type="button"
+          class="pt-transfer-tools-tab menu_button"
+          role="tab"
+          aria-controls="pt-transfer-tools-panel-snapshots"
+          data-pt-tab="snapshots"
+        >快照管理</button>
+        <button
+          id="pt-transfer-tools-tab-io"
+          type="button"
+          class="pt-transfer-tools-tab menu_button"
+          role="tab"
+          aria-controls="pt-transfer-tools-panel-io"
+          data-pt-tab="io"
+        >导出导入</button>
+      </div>
+
+      <div
+        id="pt-transfer-tools-panel-features"
+        class="pt-transfer-tools-panel"
+        role="tabpanel"
+        aria-labelledby="pt-transfer-tools-tab-features"
+        data-pt-tab-panel="features"
+      >
+        <div class="pt-transfer-tools-options">
+          <label class="checkbox_label alignItemsCenter flexGap5" for="pt-enable-entry-states-panel">
+            <input id="pt-enable-entry-states-panel" type="checkbox" style="accent-color: ${themeAccentColor};" />
+            <small>条目状态</small>
+          </label>
+          <label class="checkbox_label alignItemsCenter flexGap5" for="pt-enable-regex-binding">
+            <input id="pt-enable-regex-binding" type="checkbox" style="accent-color: ${themeAccentColor};" />
+            <small>预设正则</small>
+          </label>
+          <label class="checkbox_label alignItemsCenter flexGap5" for="pt-enable-regex-script-grouping">
+            <input id="pt-enable-regex-script-grouping" type="checkbox" style="accent-color: ${themeAccentColor};" />
+            <small>正则分组</small>
+          </label>
+          <label class="checkbox_label alignItemsCenter flexGap5" for="pt-enable-entry-more-btn">
+            <input id="pt-enable-entry-more-btn" type="checkbox" style="accent-color: ${themeAccentColor};" />
+            <small>条目更多操作</small>
+          </label>
+          <label class="checkbox_label alignItemsCenter flexGap5" for="pt-enable-worldbook-grouping">
+            <input id="pt-enable-worldbook-grouping" type="checkbox" style="accent-color: ${themeAccentColor};" />
+            <small>世界书分组查看</small>
+          </label>
+          <label class="checkbox_label alignItemsCenter flexGap5" for="pt-enable-worldbook-entry-grouping">
+            <input id="pt-enable-worldbook-entry-grouping" type="checkbox" style="accent-color: ${themeAccentColor};" />
+            <small>世界书条目分组</small>
+          </label>
+          <label class="checkbox_label alignItemsCenter flexGap5" for="pt-enable-theme-grouping">
+            <input id="pt-enable-theme-grouping" type="checkbox" style="accent-color: ${themeAccentColor};" />
+            <small>UI主题分组</small>
+          </label>
+          <label class="checkbox_label alignItemsCenter flexGap5" for="pt-enable-preset-auto-migrate-import">
+            <input id="pt-enable-preset-auto-migrate-import" type="checkbox" style="accent-color: ${themeAccentColor};" />
+            <small>导入新版本后自动迁移缝合</small>
+          </label>
         </div>
-        <div class="inline-drawer-content">
-          <div class="flex-container flexFlowColumn flexGap5">
-            <div class="pt-transfer-tools-tabbar" role="tablist" aria-label="转移工具标签页">
-              <button
-                id="pt-transfer-tools-tab-features"
-                type="button"
-                class="pt-transfer-tools-tab menu_button"
-                role="tab"
-                aria-controls="pt-transfer-tools-panel-features"
-                data-pt-tab="features"
-              >功能</button>
-              <button
-                id="pt-transfer-tools-tab-snapshots"
-                type="button"
-                class="pt-transfer-tools-tab menu_button"
-                role="tab"
-                aria-controls="pt-transfer-tools-panel-snapshots"
-                data-pt-tab="snapshots"
-              >快照管理</button>
-              <button
-                id="pt-transfer-tools-tab-io"
-                type="button"
-                class="pt-transfer-tools-tab menu_button"
-                role="tab"
-                aria-controls="pt-transfer-tools-panel-io"
-                data-pt-tab="io"
-              >导出导入</button>
-            </div>
+      </div>
 
-            <div
-              id="pt-transfer-tools-panel-features"
-              class="pt-transfer-tools-panel"
-              role="tabpanel"
-              aria-labelledby="pt-transfer-tools-tab-features"
-              data-pt-tab-panel="features"
-            >
-              <div class="pt-transfer-tools-card flex-container flexFlowColumn flexGap5">
-                <div class="pt-transfer-tools-card-title">功能开关</div>
-                <label class="checkbox_label alignItemsCenter flexGap5" for="pt-enable-entry-states-panel">
-                  <input id="pt-enable-entry-states-panel" type="checkbox" style="accent-color: ${themeAccentColor};" />
-                  <small>条目状态</small>
-                </label>
-                <label class="checkbox_label alignItemsCenter flexGap5" for="pt-enable-regex-binding">
-                  <input id="pt-enable-regex-binding" type="checkbox" style="accent-color: ${themeAccentColor};" />
-                  <small>预设正则</small>
-                </label>
-                <label class="checkbox_label alignItemsCenter flexGap5" for="pt-enable-regex-script-grouping">
-                  <input id="pt-enable-regex-script-grouping" type="checkbox" style="accent-color: ${themeAccentColor};" />
-                  <small>正则分组</small>
-                </label>
-                <label class="checkbox_label alignItemsCenter flexGap5" for="pt-enable-entry-more-btn">
-                  <input id="pt-enable-entry-more-btn" type="checkbox" style="accent-color: ${themeAccentColor};" />
-                  <small>条目更多操作</small>
-                </label>
-                <label class="checkbox_label alignItemsCenter flexGap5" for="pt-enable-worldbook-grouping">
-                  <input id="pt-enable-worldbook-grouping" type="checkbox" style="accent-color: ${themeAccentColor};" />
-                  <small>世界书分组查看</small>
-                </label>
-                <label class="checkbox_label alignItemsCenter flexGap5" for="pt-enable-worldbook-entry-grouping">
-                  <input id="pt-enable-worldbook-entry-grouping" type="checkbox" style="accent-color: ${themeAccentColor};" />
-                  <small>世界书条目分组</small>
-                </label>
-                <label class="checkbox_label alignItemsCenter flexGap5" for="pt-enable-theme-grouping">
-                  <input id="pt-enable-theme-grouping" type="checkbox" style="accent-color: ${themeAccentColor};" />
-                  <small>UI主题分组</small>
-                </label>
-                <label class="checkbox_label alignItemsCenter flexGap5" for="pt-enable-preset-auto-migrate-import">
-                  <input id="pt-enable-preset-auto-migrate-import" type="checkbox" style="accent-color: ${themeAccentColor};" />
-                  <small>导入新版本后自动迁移缝合</small>
-                </label>
-              </div>
-            </div>
+      <div
+        id="pt-transfer-tools-panel-snapshots"
+        class="pt-transfer-tools-panel is-hidden"
+        role="tabpanel"
+        aria-labelledby="pt-transfer-tools-tab-snapshots"
+        data-pt-tab-panel="snapshots"
+      >
+        <!-- 快照管理面板内容将在这里动态插入 -->
+      </div>
 
-            <div
-              id="pt-transfer-tools-panel-snapshots"
-              class="pt-transfer-tools-panel is-hidden"
-              role="tabpanel"
-              aria-labelledby="pt-transfer-tools-tab-snapshots"
-              data-pt-tab-panel="snapshots"
-            >
-              <!-- 快照管理面板内容将在这里动态插入 -->
-            </div>
-
-            <div
-              id="pt-transfer-tools-panel-io"
-              class="pt-transfer-tools-panel is-hidden"
-              role="tabpanel"
-              aria-labelledby="pt-transfer-tools-tab-io"
-              data-pt-tab-panel="io"
-            >
-              <div class="pt-transfer-tools-card flex-container flexFlowColumn flexGap5">
-                <div class="pt-transfer-tools-card-title">导出导入</div>
-                <div class="flex-container flexGap5 alignItemsCenter wide100p" style="flex-wrap: wrap;">
-                  <button id="pt-export-preset-bundle" class="menu_button" style="white-space: nowrap;">导出预设包</button>
-                  <button id="pt-import-preset-bundle" class="menu_button" style="white-space: nowrap;">导入预设包</button>
-                  <input type="file" id="pt-import-preset-bundle-file" accept=".json" style="display: none;">
-                </div>
-                <label class="checkbox_label alignItemsCenter flexGap5" for="pt-export-global-worldbooks">
-                  <input id="pt-export-global-worldbooks" type="checkbox" style="accent-color: ${themeAccentColor};" />
-                  <small>同时导出全局世界书</small>
-                </label>
-              </div>
-            </div>
-          </div>
+      <div
+        id="pt-transfer-tools-panel-io"
+        class="pt-transfer-tools-panel is-hidden"
+        role="tabpanel"
+        aria-labelledby="pt-transfer-tools-tab-io"
+        data-pt-tab-panel="io"
+      >
+        <div class="wpt-transfer-actions">
+          <button type="button" id="pt-export-preset-bundle" class="menu_button"><i class="fa-solid fa-download" aria-hidden="true"></i> 导出预设包</button>
+          <button type="button" id="pt-import-preset-bundle" class="menu_button"><i class="fa-solid fa-upload" aria-hidden="true"></i> 导入预设包</button>
+          <input type="file" id="pt-import-preset-bundle-file" accept=".json" hidden>
         </div>
+        <label class="checkbox_label alignItemsCenter flexGap5" for="pt-export-global-worldbooks">
+          <input id="pt-export-global-worldbooks" type="checkbox" style="accent-color: ${themeAccentColor};" />
+          <small>同时导出全局世界书</small>
+        </label>
       </div>
     </div>
   `;
@@ -248,10 +234,25 @@ function bindEvents() {
   const $root = $(`#${CONTAINER_ID}`);
   if ($root.length) {
     $root
-      .off('click.pt-transfer-tools-tabs')
+      .off('.pt-transfer-tools-tabs')
       .on('click.pt-transfer-tools-tabs', '.pt-transfer-tools-tab', function (e) {
         e.preventDefault();
         applyTransferToolsTabKey($(this).data('ptTab'), { persist: true });
+      })
+      .on('keydown.pt-transfer-tools-tabs', '.pt-transfer-tools-tab', function (event) {
+        const tabs = [...this.parentElement.querySelectorAll('[role="tab"]')];
+        const index = tabs.indexOf(this);
+        const destinations = {
+          ArrowLeft: (index + tabs.length - 1) % tabs.length,
+          ArrowRight: (index + 1) % tabs.length,
+          Home: 0,
+          End: tabs.length - 1,
+        };
+        if (!Object.hasOwn(destinations, event.key)) return;
+        event.preventDefault();
+        const next = tabs[destinations[event.key]];
+        applyTransferToolsTabKey(next.dataset.ptTab);
+        next.focus();
       });
 
     applyTransferToolsTabKey(getSavedTransferToolsTabKey(), { persist: false });

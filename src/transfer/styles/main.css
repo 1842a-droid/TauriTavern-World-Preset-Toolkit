@@ -13,62 +13,78 @@
 }
 
 /* Transfer tools settings panel (Extensions settings) */
+.wpt-transfer-settings {
+  margin-top: 10px;
+  border-top: 1px solid var(--wpt-line);
+}
+
 #preset-transfer-extension-settings .pt-transfer-tools-tabbar {
-  display: flex;
-  flex-wrap: nowrap;
-  gap: 6px;
-  padding: 2px 0 6px 0;
-  border: none;
-  background: transparent;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 2px;
 }
 
 #preset-transfer-extension-settings .pt-transfer-tools-tabbar .pt-transfer-tools-tab {
-  flex: 1 1 0;
+  width: 100%;
   min-width: 0;
-  padding: 5px 8px;
-  border-radius: 6px;
+  min-height: 34px;
+  margin: 0 !important;
+  padding: 4px 0 !important;
+  border: 0 !important;
+  border-bottom: 2px solid transparent !important;
+  border-radius: 0 !important;
   background: transparent !important;
-  border: 1px solid var(--SmartThemeBorderColor, rgba(255, 255, 255, 0.18)) !important;
-  color: var(--SmartThemeBodyColor, inherit);
-  opacity: 0.75;
+  color: inherit !important;
+  opacity: .8;
   white-space: nowrap;
-  writing-mode: horizontal-tb;
-  font-size: calc(var(--mainFontSize, 14px) * 0.88);
-  cursor: pointer;
+  font-size: .85em;
   box-shadow: none !important;
-  transition: all 0.2s ease-in-out;
 }
 
 #preset-transfer-extension-settings .pt-transfer-tools-tabbar .pt-transfer-tools-tab:hover {
   opacity: 1;
-  border-color: var(--SmartThemeEmColor, rgba(255, 255, 255, 0.45)) !important;
-  background: rgba(255, 255, 255, 0.04) !important;
+  background: var(--wpt-nav-fill) !important;
 }
 
 #preset-transfer-extension-settings .pt-transfer-tools-tabbar .pt-transfer-tools-tab.is-active {
   opacity: 1;
-  color: var(--SmartThemeEmColor, #3b82f6) !important;
-  border-color: var(--SmartThemeEmColor, #3b82f6) !important;
-  background: transparent !important;
-  box-shadow: 0 0 0 1px var(--SmartThemeEmColor, currentColor) !important;
-  font-weight: 600;
+  border-bottom-color: currentColor !important;
+  font-weight: 700;
+}
+
+#preset-transfer-extension-settings .pt-transfer-tools-panel {
+  padding-top: 8px;
 }
 
 #preset-transfer-extension-settings .pt-transfer-tools-panel.is-hidden {
   display: none !important;
 }
 
-#preset-transfer-extension-settings .pt-transfer-tools-card {
-  padding: 8px 10px;
-  border-radius: 8px;
-  border: 1px solid var(--SmartThemeBorderColor, rgba(255, 255, 255, 0.12));
-  background: transparent;
+#preset-transfer-extension-settings .pt-transfer-tools-options {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 9em), 1fr));
+  column-gap: 8px;
 }
 
-#preset-transfer-extension-settings .pt-transfer-tools-card-title {
-  font-weight: 600;
-  font-size: calc(var(--mainFontSize, 14px) * 0.95);
-  opacity: 0.9;
+#preset-transfer-extension-settings label.checkbox_label {
+  min-height: 30px;
+  margin: 0;
+}
+
+#pt-transfer-tools-panel-io .wpt-transfer-actions { margin-bottom: 4px; }
+
+#preset-transfer-extension-settings .pt-snapshot-panel {
+  gap: 6px;
+  padding: 0;
+}
+
+#preset-transfer-extension-settings .pt-snapshot-toolbar {
+  display: grid;
+  gap: 6px;
+}
+
+#preset-transfer-extension-settings .pt-snapshot-toolbar .menu_button {
+  white-space: normal;
 }
 
 /* Prompt manager entry grouping (outside the modal) */
