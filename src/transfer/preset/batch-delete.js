@@ -1,9 +1,24 @@
 import { notify } from '../core/notify.js';
 import { debounce, ensureViewportCssVars, getCurrentApiInfo, getJQuery } from '../core/utils.js';
 import { CommonStyles } from '../styles/common-styles.js';
+import { bindWorldbookBatchOrderDnd, unbindWorldbookBatchOrderDnd } from '../core/worldbook-order-dnd.js';
 import { getWorldbookBatchManageModalHtml } from '../worldbook/batch-modal-template.js';
 import { getWorldbookBatchManageModalStyles } from '../worldbook/batch-modal-styles.js';
-import { renderPresetListParts } from './batch-list-render.js';
+import {
+  assignPresetsToGroup,
+  deletePresetListGroupInState,
+  loadPresetListGroupState,
+  removePresetsFromAllGroups,
+  renamePresetListGroupInState,
+  savePresetListGroupState,
+  setPresetListGroupCollapsed,
+  setPresetListGroupOrder,
+} from '../core/preset-list-group-state.js';
+import { renderPresetGroupedListParts } from './batch-list-render.js';
+import { showGroupActionsDialog, showGroupInputDialog } from '../ui/batch-group-dialogs.js';
+
+const GROUP_DIALOG_ID = 'pt-preset-batch-group-dialog';
+const GROUP_ACTIONS_DIALOG_ID = 'pt-preset-batch-group-actions-dialog';
 
 async function batchDeletePresets(presetNames) {
   const results = [];
@@ -39,8 +54,15 @@ async function createPresetBatchManageModal(apiInfo) {
 
   const closeModal = () => {
     isClosed = true;
+    try {
+      unbindWorldbookBatchOrderDnd($('#batch-delete-modal')[0]);
+    } catch {
+      // ignore
+    }
     $('#batch-delete-modal').remove();
     $('#batch-delete-modal-styles').remove();
+    $(`#${GROUP_DIALOG_ID}`).remove();
+    $(`#${GROUP_ACTIONS_DIALOG_ID}`).remove();
     $(document).off('keydown.batch-delete');
   };
 
@@ -53,7 +75,7 @@ async function createPresetBatchManageModal(apiInfo) {
     getWorldbookBatchManageModalHtml({
       listHtml: '<div class="pt-wb-batch-loading">正在加载预设列表...</div>',
       title: '批量管理预设',
-      description: '勾选预设后批量删除',
+      description: '勾选预设后可分组或删除',
       searchPlaceholder: '搜索预设...',
     }),
   );
@@ -61,10 +83,9 @@ async function createPresetBatchManageModal(apiInfo) {
   const styles = getWorldbookBatchManageModalStyles(vars);
   $('head').append(`<style id="batch-delete-modal-styles">${styles}</style>`);
 
-  $('#execute-batch-group').remove();
-
   const disabledPresets = new Set(['in_use']);
   let presetNames = [];
+  let groupState = loadPresetListGroupState();
 
   const normalizePresetNames = (names) => {
     const out = [];
@@ -78,20 +99,52 @@ async function createPresetBatchManageModal(apiInfo) {
     return out;
   };
 
+  const isSearchActive = () => Boolean(String($('#preset-search').val() ?? '').trim());
+
+  const applyCollapseState = () => {
+    $('#preset-list .pt-wb-subgroup').each(function () {
+      const encoded = String($(this).attr('data-pt-sub') ?? '');
+      if (!encoded) return;
+      let groupName = '';
+      try {
+        groupName = decodeURIComponent(encoded);
+      } catch {
+        groupName = encoded;
+      }
+      if (!groupName) return;
+      const collapsed = !!groupState.collapsed?.[groupName];
+      $(this).toggleClass('is-collapsed', collapsed);
+    });
+  };
+
   const applyPresetSearchFilter = () => {
     const searchTerm = String($('#preset-search').val() ?? '').toLowerCase().trim();
     const hasSearch = Boolean(searchTerm);
+
+    if (hasSearch) {
+      $('#preset-list .pt-wb-subgroup').removeClass('is-collapsed');
+    } else {
+      applyCollapseState();
+      $('#preset-list .pt-wb-subgroup').show();
+    }
 
     $('#preset-list .pt-wb-item').each(function () {
       const name = $(this).find('.preset-name').text().toLowerCase();
       $(this).toggle(!hasSearch || name.includes(searchTerm));
     });
 
+    if (hasSearch) {
+      $('#preset-list .pt-wb-subgroup').each(function () {
+        const hasVisibleItems = $(this).find('.pt-wb-item:visible').length > 0;
+        $(this).toggle(hasVisibleItems);
+      });
+    }
   };
 
   const updateSelectedCount = () => {
     const selected = $('#preset-list input[type="checkbox"]:checked:not(:disabled)').length;
     $('#selected-count').text(`已选择: ${selected}`);
+    $('#execute-batch-group').prop('disabled', selected === 0);
     $('#execute-batch-delete').prop('disabled', selected === 0);
   };
 
@@ -112,9 +165,10 @@ async function createPresetBatchManageModal(apiInfo) {
     listEl.dataset.ptPresetListRenderToken = token;
     listEl.innerHTML = '';
 
-    const parts = renderPresetListParts(presetNames, disabledPresets);
+    const parts = renderPresetGroupedListParts({ presetNames, groupState, disabledPresets });
     if (!parts.length) {
       listEl.innerHTML = '<div class="pt-wb-batch-empty">暂无预设</div>';
+      applyCollapseState();
       applyPresetSearchFilter();
       updateSelectedCount();
       return;
@@ -145,6 +199,7 @@ async function createPresetBatchManageModal(apiInfo) {
         });
       }
 
+      applyCollapseState();
       applyPresetSearchFilter();
       updateSelectedCount();
     };
@@ -247,6 +302,114 @@ async function createPresetBatchManageModal(apiInfo) {
   });
 
   $('#preset-list').on('change', 'input[type="checkbox"]', updateSelectedCount);
+  $('#preset-list').on('click', '.pt-wb-drag-handle', function (e) {
+    e.preventDefault();
+    e.stopPropagation();
+  });
+
+  const toggleSubGroup = (groupEl) => {
+    const $group = $(groupEl);
+    if ($group.children('.pt-wb-subgroup-header').length === 0) return;
+    const encodedKey = String($group.attr('data-pt-sub') ?? '');
+    if (!encodedKey) return;
+    let groupName = '';
+    try {
+      groupName = decodeURIComponent(encodedKey);
+    } catch {
+      groupName = String($group.find('.pt-wb-subgroup-title').first().text() ?? '').trim();
+    }
+    if (!groupName) return;
+
+    const nextCollapsed = !$group.hasClass('is-collapsed');
+    $group.toggleClass('is-collapsed', nextCollapsed);
+
+    groupState = setPresetListGroupCollapsed(loadPresetListGroupState(), groupName, nextCollapsed);
+    savePresetListGroupState(groupState);
+  };
+
+  $('#preset-list')
+    .on('click', '.pt-wb-subgroup-menu', function (e) {
+      e.preventDefault();
+      e.stopPropagation();
+
+      const $subgroup = $(this).closest('.pt-wb-subgroup');
+      const encodedKey = String($subgroup.attr('data-pt-sub') ?? '');
+      if (!encodedKey) return;
+
+      let groupName = '';
+      try {
+        groupName = decodeURIComponent(encodedKey);
+      } catch {
+        groupName = String($subgroup.find('.pt-wb-subgroup-title').first().text() ?? '').trim();
+      }
+      if (!groupName) return;
+
+      showGroupActionsDialog({
+        dialogId: GROUP_DIALOG_ID,
+        actionsDialogId: GROUP_ACTIONS_DIALOG_ID,
+        title: `分组：${groupName}`,
+        onRename: () => {
+          showGroupInputDialog({
+            dialogId: GROUP_DIALOG_ID,
+            actionsDialogId: GROUP_ACTIONS_DIALOG_ID,
+            title: '重命名分组',
+            placeholder: '输入新的分组名',
+            defaultValue: groupName,
+            confirmLabel: '重命名',
+            onConfirm: (newName) => {
+              const trimmed = String(newName ?? '').trim();
+              if (!trimmed) return;
+              groupState = renamePresetListGroupInState(loadPresetListGroupState(), groupName, trimmed);
+              savePresetListGroupState(groupState);
+              rerenderPresetList({ preserveChecked: true });
+            },
+          });
+        },
+        onDissolve: () => {
+          groupState = deletePresetListGroupInState(loadPresetListGroupState(), groupName);
+          savePresetListGroupState(groupState);
+          rerenderPresetList({ preserveChecked: true });
+        },
+      });
+    })
+    .on('click', '.pt-wb-subgroup-header', function (e) {
+      e.preventDefault();
+      e.stopPropagation();
+      if (isSearchActive()) return;
+      toggleSubGroup($(this).closest('.pt-wb-subgroup')[0]);
+    })
+    .on('keydown', '.pt-wb-subgroup-header', function (e) {
+      if (e.target !== this) return;
+      if (e.key !== 'Enter' && e.key !== ' ') return;
+      e.preventDefault();
+      e.stopPropagation();
+      if (isSearchActive()) return;
+      toggleSubGroup($(this).closest('.pt-wb-subgroup')[0]);
+    });
+
+  $('#execute-batch-group').on('click', function () {
+    const selectedPresets = getSelectedPresets();
+    if (!selectedPresets.length) return;
+
+    showGroupInputDialog({
+      dialogId: GROUP_DIALOG_ID,
+      actionsDialogId: GROUP_ACTIONS_DIALOG_ID,
+      title: `设置分组（${selectedPresets.length}）`,
+      placeholder: '输入分组名称（新建或追加到已有）',
+      defaultValue: '',
+      confirmLabel: '分组',
+      onConfirm: (groupName) => {
+        groupState = assignPresetsToGroup(loadPresetListGroupState(), { presetNames: selectedPresets, groupName });
+        savePresetListGroupState(groupState);
+        rerenderPresetList({ preserveChecked: false });
+      },
+      onUngroup: () => {
+        groupState = removePresetsFromAllGroups(loadPresetListGroupState(), selectedPresets);
+        savePresetListGroupState(groupState);
+        rerenderPresetList({ preserveChecked: false });
+      },
+    });
+  });
 
   $('#execute-batch-delete').on('click', async function () {
     const selectedPresets = getSelectedPresets();
@@ -273,7 +436,13 @@ async function createPresetBatchManageModal(apiInfo) {
       const refreshedApiInfo = getCurrentApiInfo();
       if (refreshedApiInfo) {
         presetNames = normalizePresetNames(refreshedApiInfo.presetNames);
-
+        const remainingNames = new Set(presetNames);
+        const removed = new Set(results.filter(item => item.success && !remainingNames.has(item.name)).map(item => item.name));
+        if (removed.size) {
+          groupState = removePresetsFromAllGroups(loadPresetListGroupState(), [...removed]);
+          groupState.order = groupState.order.filter(token => !token.startsWith('p:') || !removed.has(token.slice(2)));
+          savePresetListGroupState(groupState);
+        }
 
         rerenderPresetList({ preserveChecked: false });
 
@@ -308,13 +477,36 @@ async function createPresetBatchManageModal(apiInfo) {
     if (e.key === 'Escape') closeModal();
   });
 
+  bindWorldbookBatchOrderDnd({
+    rootEl: $('#batch-delete-modal')[0],
+    isSearchActive,
+    onBucketOrderChange: ({ order }) => {
+      if (!Array.isArray(order)) return;
+      const normalized = order.map((token) => (token.startsWith('w:') ? `p:${token.slice(2)}` : token));
+      const visible = new Set(normalized);
+      const latest = loadPresetListGroupState();
+      groupState = setPresetListGroupOrder(latest, [...normalized, ...latest.order.filter(token => !visible.has(token))]);
+      savePresetListGroupState(groupState);
+    },
+    onGroupItemOrderChange: ({ groupName, itemOrder }) => {
+      if (!groupName || !Array.isArray(itemOrder)) return;
+      groupState = loadPresetListGroupState();
+      const members = groupState.groups[groupName];
+      if (!members) return;
+      const memberSet = new Set(members);
+      const sorted = [...new Set(itemOrder.filter(name => memberSet.has(name)))];
+      const visible = new Set(sorted);
+      let slot = 0;
+      groupState.groups[groupName] = members.map(name => visible.has(name) ? sorted[slot++] : name);
+      savePresetListGroupState(groupState);
+    },
+  });
+
   try {
     await new Promise((r) => requestAnimationFrame(r));
     if (isClosed) return;
 
     presetNames = normalizePresetNames(effectiveApiInfo.presetNames);
-
-
     rerenderPresetList({ preserveChecked: false });
   } catch (error) {
     console.error('批量管理预设加载失败:', error);

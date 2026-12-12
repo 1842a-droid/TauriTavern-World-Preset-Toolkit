@@ -1,5 +1,4 @@
 .wpt-tabs { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; padding: 6px 0; }
-.wpt-tabs button[aria-pressed="true"] { background: var(--SmartThemeQuoteColor, #e7b471); color: #19131b; }
 #settings_preset_openai.wpt-native-preset-select + .select2-container {
     flex: 1 1 0; width: 0 !important; min-width: 0; max-width: 100%;
 }
@@ -28,16 +27,18 @@
 .wpt-floor-heading h3 { margin-block: 0; }
 .wpt-floor-manager .wpt-controls { margin: 0; }
 .wpt-floor-settings > label { display: flex; align-items: center; gap: 4px; }
+.wpt-floor-settings > label > span { flex: 0 0 auto; white-space: nowrap; }
 .wpt-floor-settings input[type="number"] { flex: 0 1 auto; width: 5.5em; }
 .wpt-floor-settings select { flex: 0 1 auto; width: auto; }
 .wpt-floor-settings[hidden] { display: none !important; }
 .wpt-floor-controls [aria-pressed="true"] { outline: 1px solid var(--SmartThemeQuoteColor, currentColor); }
 .wpt-floor-list { max-height: min(54vh, 36rem); overflow: auto; overscroll-behavior: contain; }
-.wpt-floor-row { margin-block: 0 4px; padding: 6px; background: var(--SmartThemeChatTintColor, var(--SmartThemeBlurTintColor)); }
+.popup:has(.wpt-floor-manager) .popup-content { padding-inline: 5px; }
+.wpt-floor-row { margin-block: 0 4px; padding: 6px 4px; background: var(--SmartThemeChatTintColor, var(--SmartThemeBlurTintColor)); }
 .wpt-floor-row > summary { cursor: pointer; overflow-wrap: anywhere; }
 .wpt-floor-row > summary > :is(strong, span) { margin-inline-end: 8px; }
-.wpt-floor-snippet { opacity: .75; }
-.wpt-floor-text { white-space: pre-wrap; overflow-wrap: anywhere; padding-block: 6px; }
+.wpt-floor-snippet { opacity: .75; letter-spacing: .025em; line-height: 1.5; }
+.wpt-floor-text { white-space: pre-wrap; overflow-wrap: anywhere; padding-block: 6px; letter-spacing: .025em; line-height: 1.55; }
 .wpt-floor-actions { justify-content: flex-end; }
 .wpt-panel { min-width: 0; padding: 5px 0; }
 .wpt-panel [hidden] { display: none !important; }
@@ -276,16 +277,40 @@
 #world_popup_entries_list textarea[name="comment"] { width: 100%; min-width: 0; box-sizing: border-box; white-space: pre-wrap; overflow-wrap: anywhere; overflow-x: hidden; }
 #world_popup_entries_list .WIEntryTitleAndStatus > [name="entryStateSelector"] { flex: 0 0 auto; }
 
-.wpt-world-replace { width: 100%; margin: 6px 0; }
-.wpt-world-replace > .inline-drawer-header {
+#world_popup .wpt-world-replace { width: 100%; margin-block: 2px !important; font-size: .88em; }
+#world_popup .wpt-world-replace > .inline-drawer-header {
     display: flex; align-items: center; justify-content: space-between; width: 100%;
-    font: inherit; color: inherit; padding: 6px 8px; cursor: pointer;
+    font: inherit; color: inherit; padding: 3px 6px !important; min-height: 24px !important;
+    margin-block: 0 !important; cursor: pointer;
 }
-.wpt-world-replace-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; padding: 10px 6px; }
-.wpt-world-replace-grid > :is(input, button) { width: 100%; min-width: 0; margin: 0; }
-.wpt-world-replace-grid > label { display: flex; gap: 6px; align-items: center; }
+.wpt-world-replace-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px 6px; padding: 4px 5px; }
+#world_popup .wpt-world-replace-grid > :is(input, button) {
+    width: 100%; min-width: 0; min-height: 24px !important; margin: 0 !important;
+    padding: 2px 5px !important; font: inherit !important;
+}
+.wpt-world-replace-grid > label { display: flex; gap: 4px; align-items: center; }
 .wpt-world-replace-grid > output { grid-column: 1 / -1; }
 .wpt-world-replace-grid > output:empty { display: none; }
+
+/* Override theme CSS that supplies a fixed white fill to buttons. */
+:root {
+    --wpt-control-fill: color-mix(in srgb, var(--SmartThemeBlurTintColor, Canvas) 75%, var(--SmartThemeQuoteColor, CanvasText) 25%);
+    --wpt-control-active-fill: color-mix(in srgb, var(--SmartThemeBlurTintColor, Canvas) 58%, var(--SmartThemeQuoteColor, CanvasText) 42%);
+}
+:is(#wpt-settings-drawer, #preset-transfer-modal, #batch-delete-modal, #pt-preset-batch-group-dialog, #pt-preset-batch-group-actions-dialog) button,
+#world_popup :is(.wpt-world-replace, .pt-wi-entry-group-header) button,
+.pt-world-range-dialog button,
+#completion_prompt_manager .wpt-prompt-toolbar button,
+.wpt-floor-manager button,
+.popup:has(.wpt-floor-manager, .wpt-world-entry-move) :is(.popup-button-ok, .popup-button-cancel, .popup-button-custom) {
+    background: var(--wpt-control-fill) !important;
+}
+#completion_prompt_manager .wpt-icon-button { background: transparent !important; }
+#completion_prompt_manager .wpt-icon-button:is(:hover, :focus-visible) { background: var(--wpt-control-fill) !important; }
+#wpt-settings-drawer .wpt-tabs button[aria-pressed="true"],
+.wpt-floor-manager button[aria-pressed="true"] {
+    background: var(--wpt-control-active-fill) !important;
+}
 
 @media (max-width: 768px) {
     #world_popup > .flex-container:has(> #world_editor_select) { flex-wrap: wrap; column-gap: 8px; row-gap: 7px; margin-top: 20px; }

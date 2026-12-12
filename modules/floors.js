@@ -119,8 +119,8 @@ export async function openFloorManager() {
             element('label', {}, '从楼层', startFloor),
             element('label', {}, '到楼层', endFloor), hideRange);
         const viewRow = element('div', { className: 'wpt-controls wpt-floor-settings' },
-            element('label', {}, '每页层数', pageSizeChoice),
-            element('label', {}, '预览字数', previewLength));
+            element('label', {}, element('span', { textContent: '每页层数' }), pageSizeChoice),
+            element('label', {}, element('span', { textContent: '预览字数' }), previewLength));
         const content = element('div', { className: 'wpt-floor-manager' },
             element('div', { className: 'wpt-floor-heading' }, heading, count),
             element('div', { className: 'wpt-controls' }, search, clearSearch),

@@ -4,7 +4,7 @@ import { computeCharacterLinkedWorldbooks } from './worldbook-api.js';
 import { loadWorldbookGroupState, normalizeWorldbookGroupState } from './worldbook-group-state.js';
 import { bindSelect2AutoClose } from '../features/select2-auto-close.js';
 import { installManualSelect2Search, uninstallManualSelect2Search } from './manual-select2-search.js';
-import { getPresetTransferSettingsNode } from './pt-extension-settings.js';
+import { loadPresetListGroupState } from './preset-list-group-state.js';
 
 const openResultsObservers = new WeakMap();
 const pendingRegroups = new WeakMap();
@@ -277,16 +277,6 @@ function getSelect2SearchValue(selectEl) {
   return String($input?.val() ?? '').trim();
 }
 
-function readPresetListGroupState() {
-  const { node } = getPresetTransferSettingsNode();
-  try {
-    const raw = node?.presetListGroupingState ?? localStorage.getItem('pt-preset-list-grouping-state');
-    return (typeof raw === 'string' ? JSON.parse(raw) : raw) ?? {};
-  } catch {
-    return {};
-  }
-}
-
 async function regroupOpenSelect2Results(selectEl) {
   const $ = getJQuery();
   const $results = getOpenSelect2ResultsRoot(selectEl);
@@ -372,7 +362,7 @@ async function regroupOpenSelect2Results(selectEl) {
       orderNames.push(name);
     }
 
-    const presetState = isPreset ? readPresetListGroupState() : null;
+    const presetState = isPreset ? loadPresetListGroupState() : null;
     const groupState = isPreset ? null : normalizeWorldbookGroupState(loadWorldbookGroupState());
     const isExpanded = (groupKey, title) => forceExpandAll ||
       (state.groupExpanded.get(groupKey) ?? (isPreset ? presetState.collapsed?.[title] === false : false));

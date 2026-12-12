@@ -463,8 +463,7 @@ function showInputDialog(title, defaultValue, callback) {
   const $panel = findPanelContainer();
   ($panel.length ? $panel : $('body')).append(dialog);
 
-  dialog.on('pointerdown mousedown click', (e) => e.stopPropagation());
-  dialog.children().first().on('pointerdown mousedown click', (e) => e.stopPropagation());
+  dialog.on('pointerdown mousedown touchstart click', (e) => e.stopPropagation());
   dialog.find('.dialog-input').focus().select();
 
   const closeDialog = (shouldCallback) => {
@@ -508,7 +507,8 @@ function showGroupingMenu($item, x) {
 
   $('body').append(menu);
 
-  menu.on('pointerdown mousedown click', (e) => e.stopPropagation());
+  // TT's outside-touch handler runs before click on mobile.
+  menu.on('pointerdown mousedown touchstart click', (e) => e.stopPropagation());
 
   const viewport = window.visualViewport;
   const left = (viewport?.offsetLeft ?? 0) + 6;

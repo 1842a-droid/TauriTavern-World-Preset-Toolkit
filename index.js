@@ -1,7 +1,7 @@
-import { applyWorldLayoutDefaults, createWorldTools, worldDefaults } from './modules/world.js?v=1.6.1';
-import { createPresetTools, presetDefaults } from './modules/presets.js?v=1.6.1';
+import { applyWorldLayoutDefaults, createWorldTools, worldDefaults } from './modules/world.js?v=1.6.2';
+import { createPresetTools, presetDefaults } from './modules/presets.js?v=1.6.2';
 import { button, element } from './modules/ui.js';
-import { mountFloorMenu, openFloorManager } from './modules/floors.js?v=1.6.1';
+import { mountFloorMenu, openFloorManager } from './modules/floors.js?v=1.6.2';
 
 const key = 'worldPresetToolkit';
 const title = '世界书与预设工具箱';
@@ -10,9 +10,9 @@ let transferModule;
 
 function getTransfer() {
     if (!transferModule) {
-        const link = element('link', { rel: 'stylesheet', href: new URL('./modules/transfer.bundle.css?v=1.6.1', import.meta.url).href });
+        const link = element('link', { rel: 'stylesheet', href: new URL('./modules/transfer.bundle.css?v=1.6.2', import.meta.url).href });
         document.head.append(link);
-        transferModule = import('./modules/transfer.bundle.js?v=1.6.1').catch(error => {
+        transferModule = import('./modules/transfer.bundle.js?v=1.6.2').catch(error => {
             link.remove();
             transferModule = null;
             throw error;
