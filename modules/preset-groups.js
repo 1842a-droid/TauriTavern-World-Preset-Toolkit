@@ -304,11 +304,14 @@ export function createPresetGroups(ctx, settings, getPM, openLibrary) {
         }
         for (const node of host.querySelectorAll('.wpt-favorite-group')) if (node !== state.favorites) node.remove();
         suppressCachedCards(host, list, data.groups);
+        // TT 2.5 reconciles everything after the separator as native prompt rows.
+        // Keep our controls before it. Flex order places them beside their members.
+        const separator = list.querySelector(':scope > .completion_prompt_manager_list_separator');
         for (const { group, anchor, count, enabled, match, matchedRows, collapsed } of byGroup.values()) {
             let header = state.rows.get(group.id);
             if (!header) {
                 header = makeGroupHeader(group.id);
-                list.append(header.element);
+                list.insertBefore(header.element, separator);
                 state.rows.set(group.id, header);
             }
             header.element.style.order = String(anchor * 2 + 2);
@@ -322,7 +325,7 @@ export function createPresetGroups(ctx, settings, getPM, openLibrary) {
             setIconLabel(header.toggle, group.enabled ? 'toggle-on' : 'toggle-off', group.enabled ? '关闭整组' : '开启整组');
             header.toggle.setAttribute('aria-pressed', String(group.enabled));
         }
-        renderFavorites(list, state, data, byId, searchMatches);
+        renderFavorites(list, state, data, byId, searchMatches, separator);
     }
 
     function suppressCachedCards(host, list, groups) {
@@ -666,7 +669,7 @@ export function createPresetGroups(ctx, settings, getPM, openLibrary) {
         refresh();
     }
 
-    function renderFavorites(list, state, data, byId, searchMatches) {
+    function renderFavorites(list, state, data, byId, searchMatches, separator) {
         const matches = data.favorites.filter(id => byId.has(id) && (!searchMatches || searchMatches.has(id)));
         if (!matches.length) {
             state.favorites?.remove();
@@ -677,7 +680,7 @@ export function createPresetGroups(ctx, settings, getPM, openLibrary) {
             toggle.classList.add('wpt-group-title');
             state.favorites = element('li', { className: 'wpt-favorite-group' }, toggle, element('div', { className: 'wpt-favorite-rows' }));
         }
-        if (state.favorites.parentElement !== list) list.append(state.favorites);
+        if (state.favorites.parentElement !== list) list.insertBefore(state.favorites, separator);
         const toggle = state.favorites.firstElementChild;
         setText(toggle, `${data.favoritesCollapsed ? '▸' : '▾'} ★ 收藏 · ${matches.length}`);
         toggle.setAttribute('aria-expanded', String(!data.favoritesCollapsed));

@@ -1,7 +1,7 @@
-import { applyWorldLayoutDefaults, createWorldTools, worldDefaults } from './modules/world.js?v=1.6.4';
-import { createPresetTools, presetDefaults } from './modules/presets.js?v=1.6.4';
+import { applyWorldLayoutDefaults, createWorldTools, worldDefaults } from './modules/world.js?v=1.6.5';
+import { createPresetTools, presetDefaults } from './modules/presets.js?v=1.6.5';
 import { button, element } from './modules/ui.js';
-import { mountFloorMenu, openFloorManager } from './modules/floors.js?v=1.6.4';
+import { mountFloorMenu, openFloorManager } from './modules/floors.js?v=1.6.5';
 
 const key = 'worldPresetToolkit';
 const title = '世界书与预设工具箱';
@@ -10,9 +10,9 @@ let transferModule;
 
 function getTransfer() {
     if (!transferModule) {
-        const link = element('link', { rel: 'stylesheet', href: new URL('./modules/transfer.bundle.css?v=1.6.4', import.meta.url).href });
+        const link = element('link', { rel: 'stylesheet', href: new URL('./modules/transfer.bundle.css?v=1.6.5', import.meta.url).href });
         document.head.append(link);
-        transferModule = import('./modules/transfer.bundle.js?v=1.6.4').catch(error => {
+        transferModule = import('./modules/transfer.bundle.js?v=1.6.5').catch(error => {
             link.remove();
             transferModule = null;
             throw error;
@@ -139,14 +139,27 @@ function start() {
     new MutationObserver(records => {
         let changedWorld = false;
         let changedPreset = false;
-        for (const { target, addedNodes } of records) {
+        let promptRowsChanged = false;
+        for (const { target, addedNodes, removedNodes } of records) {
             if (!(target instanceof Element)) continue;
+            if (!promptRowsChanged && target.id === 'completion_prompt_manager_list') {
+                promptRowsChanged = [...addedNodes, ...removedNodes].some(node => node.matches?.('li[data-pm-identifier]'));
+            }
             if (!changedWorld && target.closest('#world_popup_entries_list')) changedWorld = true;
             if (!changedWorld && target.closest('#WorldInfo, #world_popup') && [...addedNodes].some(node => node.nodeType === 1 &&
                 (node.id === 'world_popup_entries_list' || node.querySelector('#world_popup_entries_list')))) changedWorld = true;
             if (!changedPreset && target.closest('#completion_prompt_manager, #openai_settings')
                 && !target.closest('.wpt-row-extra, .wpt-group-header, .wpt-prompt-toolbar, .wpt-favorite-group')) changedPreset = true;
-            if (changedWorld && changedPreset) break;
+            if (!changedPreset && [...addedNodes].some(node => node.id === 'completion_prompt_manager'
+                || node.querySelector?.('#completion_prompt_manager_list'))) changedPreset = true;
+            if (changedWorld && promptRowsChanged) break;
+        }
+        // A preset change event can precede the native async row refresh. Reconcile
+        // the final rows before paint, ignoring our own buttons and group headers.
+        if (promptRowsChanged) {
+            changedPreset = false;
+            presetDirty = false;
+            preset.update();
         }
         const floorMenuReady = document.getElementById('extensionsMenu') &&
             !document.querySelector('#wpt-floor-manager, #bai_bai_toolkit_floor_directory_button');
