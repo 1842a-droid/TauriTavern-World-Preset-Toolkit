@@ -77,6 +77,7 @@ import { mountGlobalStyles } from './core/extensions-menu.js';
 import { mountGroupTransfer } from '../../modules/group-transfer-ui.js';
 import { initNativePresetListGrouping, initWorldbookGroupingUi } from './core/worldbook-grouping.js';
 import { initWorldbookEntryGroupingUi } from './ui/worldbook-entry-grouping-ui.js';
+export { queueApplyGrouping as refreshWorldOrder } from './ui/worldbook-entry-grouping-ui.js';
 export { mountThemeLibrary } from './ui/theme-library.js';
 import { exposeModuleMembersToWindow, registerPresetTransferNamespace } from './core/window-expose.js';
 
@@ -175,7 +176,7 @@ export function initializeGroupedSelectors() {
   initNativePresetListGrouping();
   const settings = SettingsManager.loadTransferSettings();
   if (settings.worldbookGroupingEnabled) initWorldbookGroupingUi();
-  if (settings.worldbookEntryGroupingEnabled) initWorldbookEntryGroupingUi();
+  initWorldbookEntryGroupingUi(settings.worldbookEntryGroupingEnabled);
 }
 
 export function initializeTransfer(host) {

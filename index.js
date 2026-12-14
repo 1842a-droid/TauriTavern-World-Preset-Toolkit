@@ -1,7 +1,7 @@
-import { applyWorldLayoutDefaults, createWorldTools, worldDefaults } from './modules/world.js?v=1.6.5';
-import { createPresetTools, presetDefaults } from './modules/presets.js?v=1.6.5';
+import { applyWorldLayoutDefaults, createWorldTools, worldDefaults } from './modules/world.js?v=1.6.6';
+import { createPresetTools, presetDefaults } from './modules/presets.js?v=1.6.6';
 import { button, element } from './modules/ui.js';
-import { mountFloorMenu, openFloorManager } from './modules/floors.js?v=1.6.5';
+import { mountFloorMenu, openFloorManager } from './modules/floors.js?v=1.6.6';
 
 const key = 'worldPresetToolkit';
 const title = '世界书与预设工具箱';
@@ -10,9 +10,9 @@ let transferModule;
 
 function getTransfer() {
     if (!transferModule) {
-        const link = element('link', { rel: 'stylesheet', href: new URL('./modules/transfer.bundle.css?v=1.6.5', import.meta.url).href });
+        const link = element('link', { rel: 'stylesheet', href: new URL('./modules/transfer.bundle.css?v=1.6.6', import.meta.url).href });
         document.head.append(link);
-        transferModule = import('./modules/transfer.bundle.js?v=1.6.5').catch(error => {
+        transferModule = import('./modules/transfer.bundle.js?v=1.6.6').catch(error => {
             link.remove();
             transferModule = null;
             throw error;
@@ -41,6 +41,8 @@ function start() {
     const preset = createPresetTools(ctx, settings);
     const attachGroupedSelectors = () => getTransfer().then(module => module.initializeGroupedSelectors())
         .catch(error => console.error('[世界书与预设工具箱] 分组选择框初始化失败', error));
+    const refreshWorldOrder = () => getTransfer().then(module => module.refreshWorldOrder())
+        .catch(error => console.error('[世界书与预设工具箱] 条目排序刷新失败', error));
     const save = () => {
         ctx.saveSettingsDebounced();
         update();
@@ -57,7 +59,7 @@ function start() {
     const themePanel = element('div');
 
     const pages = [
-        ['世界书', () => world.render(save)],
+        ['世界书', () => world.render(save, refreshWorldOrder)],
         ['预设', () => preset.render(save)],
         ['转移', () => transferTab],
         ['美化', () => themePanel],

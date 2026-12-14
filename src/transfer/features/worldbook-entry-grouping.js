@@ -53,6 +53,28 @@ export function groupWorldEntryRows(orderedUids, groups) {
   return blocks.filter(block => block.orderedMembers.length || !block.group.memberUids.length);
 }
 
+// Start from TT's sorted result. Each group takes the position of its first
+// matching member, including when the first enabled member changes.
+export function prioritizeWorldEntries(uids, groups, disabled, { worldGroupsFirst, worldEnabledFirst }) {
+  const ranked = worldEnabledFirst
+    ? [...uids.filter(uid => !disabled.has(uid)), ...uids.filter(uid => disabled.has(uid))]
+    : uids;
+  if (!groups.length) return ranked;
+
+  const members = new Map();
+  for (const { orderedMembers } of groupWorldEntryRows(ranked, groups)) {
+    for (const uid of orderedMembers) members.set(uid, orderedMembers);
+  }
+  const result = [];
+  const loose = worldGroupsFirst ? [] : result;
+  for (const uid of ranked) {
+    const block = members.get(uid);
+    if (!block) loose.push(uid);
+    else if (uid === block[0]) result.push(...block);
+  }
+  return worldGroupsFirst ? result.concat(loose) : result;
+}
+
 function writeEntryGroups(data, groups) {
   if (!data.extensions || typeof data.extensions !== 'object' || Array.isArray(data.extensions)) data.extensions = {};
   if (!data.extensions.presetTransfer || typeof data.extensions.presetTransfer !== 'object') data.extensions.presetTransfer = {};

@@ -32,6 +32,8 @@ const fields = [
 
 export const worldDefaults = {
     slimWorld: false,
+    worldGroupsFirst: true,
+    worldEnabledFirst: false,
     worldDrag: 'off',
     worldClone: false,
     worldAppend: true,
@@ -79,7 +81,13 @@ export function createWorldTools(settings) {
             mountDrag(list, '.world_entry', () => ({
                 mode: settings.worldDrag, handleOnly: true, autoScroll: settings.worldAutoScroll,
                 edge: settings.worldEdge, minSpeed: settings.worldMinSpeed, speed: settings.worldSpeed,
-            }), () => customOrder() && !inSearch());
+            }), () => customOrder() && !inSearch(), {
+                acceptRow: (item, row) => {
+                    if (!settings.worldGroupsFirst && !settings.worldEnabledFirst) return true;
+                    return item.dataset.ptWiGroup === row.dataset.ptWiGroup && (!settings.worldEnabledFirst ||
+                        item.classList.contains('disabledWIEntry') === row.classList.contains('disabledWIEntry'));
+                },
+            });
         }
         layoutWorldCards(list, mobile.matches);
         list.classList.toggle('wpt-world-line', settings.worldDrag === 'line' && customOrder());
@@ -115,10 +123,19 @@ export function createWorldTools(settings) {
         lastSlim = signature;
     }
 
-    function render(save) {
+    function render(save, onSortChange) {
+        const saveSort = () => {
+            save();
+            onSortChange();
+        };
         const rows = element('div', { className: 'wpt-grid' },
             ...fields.map(([id, label]) => setting(settings, `worldHide_${id}`, label, save)));
         return element('div', { className: 'wpt-world-settings' },
+            section('条目排序',
+                setting(settings, 'worldGroupsFirst', '分组优先', saveSort),
+                text('所有分组集中在上方，未分组条目排在下方。'),
+                setting(settings, 'worldEnabledFirst', '开启条目优先', saveSort),
+                text('每组内和未分组区都先排开启的条目。同一状态下沿用标题、深度或自定义等当前排序。')),
             section('条目界面',
                 setting(settings, 'slimWorld', '精简世界书编辑面板', save),
                 text('勾选要从编辑器隐藏的字段。字段值和触发逻辑保留。'), rows),

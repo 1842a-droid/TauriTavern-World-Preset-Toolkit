@@ -122,11 +122,7 @@ export function applyTransferToolFeatureToggles() {
   }
 
   // Worldbook entry grouping UI (World Info editor entries list)
-  if (flags.worldbookEntryGroupingEnabled) {
-    WorldbookEntryGroupingUI.initWorldbookEntryGroupingUi?.();
-  } else {
-    WorldbookEntryGroupingUI.destroyWorldbookEntryGroupingUi?.();
-  }
+  WorldbookEntryGroupingUI.initWorldbookEntryGroupingUi(flags.worldbookEntryGroupingEnabled);
 
   // Worldbook dropdown grouping (Worlds/Lorebooks panel)
   if (flags.worldbookGroupingEnabled) {
