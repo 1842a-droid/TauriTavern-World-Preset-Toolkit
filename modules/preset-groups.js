@@ -1,8 +1,8 @@
 import { readGroupData, serializeFavorites, serializeGroups } from './group-data.js';
-import { movePromptRows, withPromptOrder } from './preset-state.js';
-import { writeLibrarySnapshot } from './prompt-library.js?v=1.7.0';
-import { getPresetListView } from './preset-list-host.js?v=1.7.0';
-import { button, element, notify, select, setText } from './ui.js?v=1.7.0';
+import { isPresetReady, movePromptRows, withPromptOrder } from './preset-state.js?v=1.7.1';
+import { writeLibrarySnapshot } from './prompt-library.js?v=1.7.1';
+import { getPresetListView } from './preset-list-host.js?v=1.7.1';
+import { button, element, notify, select, setText } from './ui.js?v=1.7.1';
 
 const rowSelector = ':scope > li[data-pm-identifier]';
 const orderId = row => row.dataset.pmIdentifier;
@@ -95,7 +95,7 @@ export function createPresetGroups(ctx, settings, getPM, openLibrary) {
             await manager.savePreset(name, { ...stored, extensions: merge(stored.extensions) }, { skipUpdate: true });
             const latest = manager.getCompletionPresetByName(name);
             if (latest) latest.extensions = merge(latest.extensions);
-            if (manager.getSelectedPresetName() === name) {
+            if (isPresetReady(manager, name)) {
                 const live = manager.getPresetList().settings;
                 live.extensions = merge(live.extensions);
                 const pm = getPM();
@@ -124,7 +124,7 @@ export function createPresetGroups(ctx, settings, getPM, openLibrary) {
         if (metadataByName.has(name)) return metadataByName.get(name);
         const manager = getManager();
         if (!name || !manager) return readGroupData(null);
-        const live = manager.readPresetExtensionField?.({ name, path: '' });
+        const live = isPresetReady(manager, name) && manager.readPresetExtensionField?.({ name, path: '' });
         const stored = manager.getCompletionPresetByName?.(name)?.extensions;
         const baibai = { ...stored?.baibaiToolkit, ...live?.baibaiToolkit };
         const legacy = live?.worldPresetToolkit ?? stored?.worldPresetToolkit;
@@ -140,7 +140,7 @@ export function createPresetGroups(ctx, settings, getPM, openLibrary) {
         const name = expectedName ?? manager?.getSelectedPresetName();
         if (!name) throw new Error('请先选择聊天补全预设。');
         const task = writeQueue.catch(() => {}).then(async () => {
-            if (manager.getSelectedPresetName() !== name) throw new Error('预设已切换，请重试。');
+            if (!isPresetReady(manager, name)) throw new Error('预设尚未加载完整，未保存修改。');
             const data = structuredClone(read(name));
             const stored = manager.getCompletionPresetByName?.(name);
             const liveSettings = manager.getPresetList().settings;
@@ -169,14 +169,14 @@ export function createPresetGroups(ctx, settings, getPM, openLibrary) {
                 const { presets, preset_names: names } = manager.getPresetList();
                 const index = Array.isArray(names) ? names.indexOf(name) : names[name];
                 if (Number.isInteger(index) && index >= 0) presets[index] = draft;
-                if (manager.getSelectedPresetName() === name) {
+                if (isPresetReady(manager, name)) {
                     liveSettings.extensions = merge(liveSettings.extensions);
                     const pm = getPM();
                     if (pm?.serviceSettings) pm.serviceSettings.extensions = liveSettings.extensions;
                     if (entries) {
                         for (const key of ['prompts', 'prompt_order']) {
-                            liveSettings[key] = draft[key];
-                            if (pm?.serviceSettings) pm.serviceSettings[key] = draft[key];
+                            liveSettings[key] = structuredClone(draft[key]);
+                            if (pm?.serviceSettings) pm.serviceSettings[key] = liveSettings[key];
                         }
                         pm?.renderNowAndRefresh?.();
                     } else if (refreshPrompt) pm?.renderDebounced?.();
@@ -771,7 +771,7 @@ export function createPresetGroups(ctx, settings, getPM, openLibrary) {
     function dragContext() {
         const pm = getPM();
         const name = getManager()?.getSelectedPresetName();
-        if (!pm?.activeCharacter || !name) return null;
+        if (!pm?.activeCharacter || !isPresetReady(getManager(), name)) return null;
         return { pm, name, character: pm.activeCharacter.id, order: pm.getPromptOrderForCharacter(pm.activeCharacter) };
     }
 

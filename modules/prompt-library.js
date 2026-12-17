@@ -1,12 +1,13 @@
-import { storage } from './backups.js?v=1.7.0';
+import { storage } from './backups.js?v=1.7.1';
+import { isPresetReady } from './preset-state.js?v=1.7.1';
 import { favoritesPath, readGroupData, serializeFavorites } from './group-data.js';
-import { button, element, notify, select, text } from './ui.js?v=1.7.0';
+import { button, element, notify, select, text } from './ui.js?v=1.7.1';
 
 const libraryKey = (name, id) => JSON.stringify([name, id]);
 
 export function readLibrarySource(manager, name) {
     const stored = manager.getCompletionPresetByName(name);
-    if (!stored || name !== manager.getSelectedPresetName()) return stored;
+    if (!stored || !isPresetReady(manager, name)) return stored;
     const live = manager.getPresetList().settings;
     return { ...stored, prompts: live.prompts ?? stored.prompts, prompt_order: live.prompt_order ?? stored.prompt_order,
         extensions: { ...stored.extensions, ...live.extensions, baibaiToolkit: { ...stored.extensions?.baibaiToolkit, ...live.extensions?.baibaiToolkit } } };
@@ -76,9 +77,9 @@ export async function updateSavedPreset(ctx, manager, name, data) {
     const { presets, preset_names: names } = manager.getPresetList();
     const index = Array.isArray(names) ? names.indexOf(name) : names[name];
     if (Number.isInteger(index) && index >= 0) presets[index] = data;
-    if (manager.getSelectedPresetName() !== name) return;
+    if (!isPresetReady(manager, name)) return;
     const { promptManager } = await import('/scripts/openai.js');
-    if (manager.getSelectedPresetName() !== name) return;
+    if (!isPresetReady(manager, name)) return;
     const live = manager.getPresetList().settings;
     for (const key of ['extensions', 'prompts', 'prompt_order']) {
         live[key] = structuredClone(data[key]);

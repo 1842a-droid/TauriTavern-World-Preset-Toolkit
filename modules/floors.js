@@ -1,4 +1,4 @@
-import { button, element, notify, select } from './ui.js?v=1.7.0';
+import { button, element, notify, select } from './ui.js?v=1.7.1';
 
 const pageChoices = [10, 20, 30, 50, 100];
 const floorViewKey = 'world-preset-toolkit-floor-view';

@@ -1,3 +1,5 @@
+import { isPresetReady } from '../../../modules/preset-state.js';
+
 // Native preset scripts are separate from the transfer tool's global ID
 // bindings. Keep even disabled scripts and never grant execution on import.
 export function normalizePresetScripts(preset) {
@@ -12,7 +14,7 @@ export function normalizePresetScripts(preset) {
 
 export function getEmbeddedScripts(manager, name) {
   if (!manager || !name) return [];
-  const live = manager.getSelectedPresetName() === name ? manager.getPresetList()?.settings : null;
+  const live = isPresetReady(manager, name) ? manager.getPresetList()?.settings : null;
   const scripts = live?.extensions?.regex_scripts ?? manager.getCompletionPresetByName(name)?.extensions?.regex_scripts;
   return Array.isArray(scripts) ? scripts.filter(script => script && typeof script === 'object') : [];
 }

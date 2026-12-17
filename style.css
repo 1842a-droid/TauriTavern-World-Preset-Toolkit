@@ -123,6 +123,18 @@
 .wpt-record select { width: min(11em, 55%); margin: 0; }
 .wpt-preview { max-height: 280px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
 .wpt-prompt-toolbar { padding: 2px 0; }
+#completion_prompt_manager.wpt-missing-preset :is(#completion_prompt_manager_list, .wpt-prompt-toolbar, .wpt-favorite-group) {
+    display: none !important;
+}
+.wpt-preset-recovery {
+    margin-block: 8px;
+    padding: 10px 12px;
+    border-inline-start: 3px solid #d89939;
+    border-radius: 5px;
+    background: color-mix(in srgb, #d89939 12%, transparent);
+    overflow-wrap: anywhere;
+}
+.wpt-preset-recovery button { white-space: normal; max-width: 100%; }
 .wpt-prompt-star { min-height: 0; margin: 0 3px; padding: 0 3px; line-height: 1.2; }
 .wpt-prompt-star[aria-pressed="true"] { color: var(--SmartThemeQuoteColor, #ffd580); }
 #completion_prompt_manager_list.wpt-prompt-scroll:not(.ui-sortable-dragging) > li[data-pm-identifier]:not(.wpt-hidden) {

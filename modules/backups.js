@@ -1,4 +1,5 @@
-import { button, element, notify, section, setting, text } from './ui.js?v=1.7.0';
+import { button, element, notify, section, setting, text } from './ui.js?v=1.7.1';
+import { presetWriteIssue } from './preset-state.js?v=1.7.1';
 
 let connection;
 
@@ -134,20 +135,32 @@ export function createBackupTools(getManager, settings, snapshot) {
         hooked = true;
         const original = globalThis.fetch;
         globalThis.fetch = function (input, init) {
-            const result = original.call(this, input, init);
-            if (!settings.autoBackup || init?.method?.toUpperCase() !== 'POST' || typeof init.body !== 'string') return result;
+            const send = () => original.call(this, input, init);
+            if (init?.method?.toUpperCase() !== 'POST' || typeof init.body !== 'string') return send();
+            let data;
             try {
                 const url = new URL(input instanceof Request ? input.url : input, location.href);
-                if (url.origin !== location.origin || url.pathname !== '/api/presets/save') return result;
-                const { apiId, name, preset } = JSON.parse(init.body);
-                if (apiId !== 'openai' || typeof name !== 'string' || !Array.isArray(preset?.prompts)) return result;
+                if (url.origin !== location.origin || url.pathname !== '/api/presets/save') return send();
+                data = JSON.parse(init.body);
+            } catch {
+                return send();
+            }
+            if (data?.apiId !== 'openai' || typeof data.name !== 'string') return send();
+            const { name, preset } = data;
+            // Both TT's native save button and PresetManager use this endpoint.
+            // Reject truncated overwrites before dispatch, even with backup off.
+            const issue = presetWriteIssue(getManager(), name, preset);
+            if (issue) {
+                notify(issue, 'warning');
+                return Promise.resolve(new Response(issue, { status: 409 }));
+            }
+            const result = send();
+            if (settings.autoBackup && Array.isArray(preset?.prompts)) {
                 void result.then(async response => {
                     if (!response.ok) return;
                     const saved = await response.clone().json().catch(() => null);
                     await capture(saved?.name || name, preset, keep());
                 }, () => {}).catch(error => notify(error.message, 'error'));
-            } catch (error) {
-                console.warn('[世界书与预设工具箱] 无法读取预设备份', error);
             }
             return result;
         };

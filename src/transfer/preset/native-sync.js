@@ -1,4 +1,5 @@
 import { PT } from '../core/api-compat.js';
+import { isPresetReady } from '../../../modules/preset-state.js';
 import { getJQuery } from '../core/utils.js';
 
 /**
@@ -13,7 +14,7 @@ export function isCurrentActivePreset(presetName, apiInfo) {
   try {
     // Prefer the owning manager over the global API, which can still refer to
     // the previous selection during an async switch.
-    if (manager?.getSelectedPresetName) return manager.getSelectedPresetName() === presetName;
+    if (manager?.getSelectedPresetName) return isPresetReady(manager, presetName);
     const current = apiInfo?.context?.chatCompletionSettings?.preset_settings_openai ?? PT.API.getLoadedPresetName?.();
     return (current ?? getJQuery()('#settings_preset_openai option:selected').text()) === presetName;
   } catch {

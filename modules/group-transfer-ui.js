@@ -1,6 +1,7 @@
 import { planGroupTransfer, readGroupData } from './group-data.js';
 import { button, element, notify, select, setText } from './ui.js';
 import { mountLibraryTransfer, updateSavedPreset } from './prompt-library.js';
+import { isPresetReady } from './preset-state.js';
 
 export function mountGroupTransfer(modal, getContext) {
     const actionArea = modal.querySelector('.action-section');
@@ -31,7 +32,7 @@ export function mountGroupTransfer(modal, getContext) {
         if (!name) return null;
         const stored = manager.getCompletionPresetByName(name);
         if (!stored) return null;
-        if (name !== manager.getSelectedPresetName()) return structuredClone(stored);
+        if (!isPresetReady(manager, name)) return structuredClone(stored);
         const live = manager.getPresetList().settings;
         if (!Array.isArray(live?.prompts) || !Array.isArray(live?.prompt_order)) return structuredClone(stored);
         return structuredClone({ ...stored, prompts: live.prompts, prompt_order: live.prompt_order, extensions: live.extensions ?? stored.extensions });

@@ -1,4 +1,5 @@
 import { PT } from '../core/api-compat.js';
+import { isPresetReady } from '../../../modules/preset-state.js';
 import { getCurrentApiInfo, getJQuery } from '../core/utils.js';
 import { notify } from '../core/notify.js';
 import { CommonStyles } from '../styles/common-styles.js';
@@ -173,7 +174,7 @@ async function savePresetRegexBindings(presetName, bindings) {
       await manager.savePreset(presetName, { ...presetObj, extensions }, { skipUpdate: true });
       const cached = manager.getCompletionPresetByName(presetName);
       if (cached) cached.extensions = { ...cached.extensions, regexBindings: normalizedBindings };
-      if (manager.getSelectedPresetName() === presetName) {
+      if (isPresetReady(manager, presetName)) {
         const current = manager.getPresetList().settings;
         current.extensions = { ...current.extensions, regexBindings: structuredClone(normalizedBindings) };
         apiInfo.context?.saveSettingsDebounced?.();

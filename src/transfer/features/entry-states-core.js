@@ -1,7 +1,7 @@
 // ==================== 条目状态核心管理 ====================
 
 import { PT } from '../core/api-compat.js';
-import { promptSnapshot } from '../../../modules/preset-state.js';
+import { isPresetReady, promptSnapshot } from '../../../modules/preset-state.js';
 import { getCurrentApiInfo } from '../core/utils.js';
 import { getPresetDataFromManager, getOrderedPromptEntries } from '../preset/preset-manager.js';
 import { syncStitchPatchSnapshot } from './preset-stitch-state.js';
@@ -276,7 +276,7 @@ export async function savePresetEntryStates(presetName, states) {
       // Best-effort: keep the active settings' extensions in sync for the selected preset.
       try {
         const selected = presetManager.getSelectedPresetName?.();
-        if (selected && selected === presetName) {
+        if (selected && selected === presetName && isPresetReady(presetManager, presetName)) {
           const settings = presetManager.getPresetList?.()?.settings;
           if (settings && typeof settings === 'object') {
             if (!settings.extensions || typeof settings.extensions !== 'object') settings.extensions = {};
@@ -334,7 +334,7 @@ export function getCurrentEntryStates(presetName) {
       typeof presetManager.getPresetList === 'function'
     ) {
       const selected = presetManager.getSelectedPresetName?.();
-      if (selected && selected === resolvedPresetName) {
+      if (selected && selected === resolvedPresetName && isPresetReady(presetManager, resolvedPresetName)) {
         presetData = presetManager.getPresetList?.()?.settings ?? null;
       }
     }
@@ -406,7 +406,7 @@ export async function applyEntryStates(presetName, versionId, applyWorldBindings
     // without re-applying unrelated API configuration.
     try {
       const selected = presetManager?.getSelectedPresetName?.();
-      if (selected && selected === resolvedPresetName) {
+      if (selected && selected === resolvedPresetName && isPresetReady(presetManager, resolvedPresetName)) {
         const settings = presetManager.getPresetList?.()?.settings;
         if (settings) {
           if (!settings.prompt_order) settings.prompt_order = [];

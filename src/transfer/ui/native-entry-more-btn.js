@@ -2,6 +2,7 @@ import { escapeAttr, getCurrentApiInfo, getJQuery, getParentWindow } from '../co
 import { notify as notifyModule } from '../core/notify.js';
 import { PT } from '../core/api-compat.js';
 import { duplicatePresetEntries } from '../operations/copy-move.js';
+import { getTransferPresetDraft } from '../operations/entry-saving.js';
 import { syncNativePromptManagerIfActive } from '../preset/native-sync.js';
 import { CommonStyles } from '../styles/common-styles.js';
 
@@ -132,13 +133,9 @@ async function handleDeleteEntry(identifier) {
     throw new Error('\u65e0\u6cd5\u786e\u5b9a\u5f53\u524d\u6fc0\u6d3b\u7684\u9884\u8bbe\u3002');
   }
 
-  const { getPresetDataFromManager } = await import('../preset/preset-manager.js');
-  const presetData = getPresetDataFromManager(apiInfo, presetName);
-  const entry = presetData?.prompts?.find((prompt) => prompt?.identifier === identifier);
-
-  if (!entry) {
-    throw new Error('\u627e\u4e0d\u5230\u9009\u4e2d\u7684\u6761\u76ee\u3002');
-  }
+  const presetData = getTransferPresetDraft(apiInfo.presetManager, presetName);
+  const entry = presetData.prompts.find(prompt => prompt?.identifier === identifier);
+  if (!entry) throw new Error('找不到选中的条目。');
 
   if (entry.system_prompt) {
     throw new Error('\u7cfb\u7edf\u63d0\u793a\u8bcd\u6761\u76ee\u4e0d\u5141\u8bb8\u5220\u9664\u3002');
@@ -168,30 +165,7 @@ async function handleDeleteEntry(identifier) {
     }
   }
 
-  try {
-    const mod = await import('/scripts/openai.js');
-    if (mod.promptManager?.serviceSettings) {
-      if (Array.isArray(mod.promptManager.serviceSettings.prompts)) {
-        mod.promptManager.serviceSettings.prompts = mod.promptManager.serviceSettings.prompts.filter(
-          (p) => p && p.identifier !== identifier,
-        );
-      }
-      if (Array.isArray(mod.promptManager.serviceSettings.prompt_order)) {
-        for (const item of mod.promptManager.serviceSettings.prompt_order) {
-          if (Array.isArray(item?.order)) {
-            item.order = item.order.filter((o) => o && o.identifier !== identifier);
-          }
-        }
-        if (mod.promptManager.serviceSettings.prompt_order.some((item) => item && typeof item.identifier === 'string' && !item.order)) {
-          mod.promptManager.serviceSettings.prompt_order = mod.promptManager.serviceSettings.prompt_order.filter(
-            (o) => o && o.identifier !== identifier,
-          );
-        }
-      }
-    }
-  } catch {
-  }
-
+  // Only sync the live list after the named save succeeds and is still active.
   await apiInfo.presetManager.savePreset(presetName, presetData, { skipUpdate: true });
   await syncNativePromptManagerIfActive(apiInfo, presetName, presetData);
   await refreshNativePromptManager();

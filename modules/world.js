@@ -1,7 +1,7 @@
-import { mountDrag, styleSortable } from './drag.js?v=1.7.0';
+import { mountDrag, styleSortable } from './drag.js?v=1.7.1';
 import { layoutWorldCards } from './world-mobile.js';
 import { mountWorldReplace } from './world-replace.js';
-import { element, section, setting, text } from './ui.js?v=1.7.0';
+import { element, section, setting, text } from './ui.js?v=1.7.1';
 
 const fields = [
     ['additional', '额外匹配来源', 'input[name="matchCharacterDescription"]', '.inline-drawer'],
