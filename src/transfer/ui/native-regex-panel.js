@@ -1,5 +1,6 @@
 import { PT } from '../core/api-compat.js';
-import { getJQuery, escapeHtml, debounce } from '../core/utils.js';
+import { getJQuery, getSillyTavernContext, escapeHtml, escapeAttr, debounce } from '../core/utils.js';
+import { getEmbeddedScripts } from '../features/embedded-regex.js';
 import { notify } from '../core/notify.js';
 import { CommonStyles } from '../styles/common-styles.js';
 import {
@@ -114,7 +115,7 @@ function ensureNativePresetRegexPanelContent(panel) {
   $content.html(`
     <div id="st-regex-binding-status" style="opacity: .9;">加载中...</div>
     <div class="preset-regex-toolbar">
-      <input id="preset-regex-search" class="text_pole" placeholder="搜索当前预设绑定的正则..." />
+      <input id="preset-regex-search" type="search" class="text_pole" placeholder="搜索自带和绑定的正则" aria-label="搜索预设正则" />
     </div>
     <div class="preset-regex-list" id="preset-regex-list"></div>
   `);
@@ -150,7 +151,12 @@ function ensureNativeRegexPanelInjected() {
         #st-native-regex-panel .rb-toolbar { display: flex; gap: 8px; align-items: center; margin-bottom: 8px; flex-wrap: wrap; }
         #st-native-regex-panel .rb-toolbar input { flex: 1; min-width: 160px; }
         #st-native-regex-panel .rb-toolbar button, #st-native-regex-panel .rb-group-batch-btn { white-space: nowrap; }
-        /* 预设正则列表（仅显示已绑定项，用于控制开关） */
+        #st-native-regex-panel .pr-heading { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin: 8px 0 4px; }
+        #st-native-regex-panel .pr-heading strong { flex: 1; }
+        #st-native-regex-panel .pr-heading label { cursor: pointer; align-items: center; display: flex; gap: 5px; }
+        #st-native-regex-panel .pr-name { overflow-wrap: anywhere; min-width: 0; }
+        #st-native-regex-panel .pr-state { white-space: nowrap; }
+        #st-native-regex-panel .pr-toggle-wrap { cursor: pointer; min-height: 32px; }
         #st-native-regex-panel .preset-regex-toolbar { display: flex; gap: 8px; align-items: center; margin: 8px 0; }
         #st-native-regex-panel .preset-regex-toolbar input { flex: 1; min-width: 160px; }
         #st-native-regex-panel .preset-regex-list .pr-row { display: flex; align-items: center; gap: 8px; padding: 6px 10px; border-radius: 6px; }
@@ -266,7 +272,7 @@ function ensureNativeRegexPanelInjected() {
       <div class="content" style="display:none; max-height:50vh; overflow:auto; padding:10px;">
         <div id="st-regex-binding-status" style="opacity: .9;">加载中...</div>
         <div class="preset-regex-toolbar">
-          <input id="preset-regex-search" class="text_pole" placeholder="搜索当前预设绑定的正则..." />
+          <input id="preset-regex-search" type="search" class="text_pole" placeholder="搜索自带和绑定的正则" aria-label="搜索预设正则" />
         </div>
         <div class="preset-regex-list" id="preset-regex-list"></div>
       </div>
@@ -281,19 +287,37 @@ function ensureNativeRegexPanelInjected() {
 }
 
 function renderNativePresetRegexContent(presetName) {
-  setLastNativeRegexPanelPresetName(presetName);
   const $ = getJQuery();
   const panel = $('#st-native-regex-panel');
   if (!panel.length) return;
+  const ctx = getSillyTavernContext();
+  const manager = ctx.getPresetManager?.('openai');
+  if (manager?.getSelectedPresetName() && manager.getSelectedPresetName() !== presetName) return;
+  setLastNativeRegexPanelPresetName(presetName);
   ensureNativePresetRegexPanelContent(panel);
 
+  const embedded = getEmbeddedScripts(manager, presetName);
+  const allowed = ctx.extensionSettings?.preset_allowed_regex?.openai?.includes(presetName) ?? false;
   const bindings = getPresetRegexBindings(presetName);
   const allRegexes = getAllAvailableRegexes();
   const order = new Map(allRegexes.map((r, idx) => [String(r.id), idx]));
   const regexById = new Map(allRegexes.map(r => [String(r.id), r]));
 
-  const term = (panel.find('#preset-regex-search').val() || '').toLowerCase();
+  const term = (panel.find('#preset-regex-search').val() || '').trim().toLowerCase();
   const bound = Array.isArray(bindings.bound) ? bindings.bound.slice() : [];
+  panel.find('#st-regex-binding-status').text(`${presetName} · 自带 ${embedded.length} · 绑定 ${bound.length}`);
+  const nativeRows = embedded.map((script, index) => {
+    const label = String(script.scriptName || script.script_name || '未命名正则');
+    if (term && !label.toLowerCase().includes(term)) return '';
+    return `<div class="pr-row" data-index="${index}" data-script="${escapeAttr(script.id)}">
+      <label class="pr-toggle-wrap checkbox flex-container">
+        <input class="pr-toggle pr-embedded" type="checkbox" aria-label="${escapeAttr(label)}" ${script.disabled ? '' : 'checked'} />
+        <span class="pr-toggle-on fa-solid fa-toggle-on fa-lg"></span><span class="pr-toggle-off fa-solid fa-toggle-off fa-lg"></span>
+      </label>
+      <span class="pr-name">${escapeHtml(label)}</span>
+      <span class="pr-state">${script.disabled ? '已关闭' : allowed ? '已启用' : '待允许'}</span>
+    </div>`;
+  }).join('');
 
   const rows = bound
     .filter(item => item && item.id != null)
@@ -311,7 +335,7 @@ function renderNativePresetRegexContent(presetName) {
       const safeName = escapeHtml(r?.script_name || String(item.id));
       const actualState = r?.enabled ? '已启用' : '未启用';
       return `
-        <div class="pr-row" data-id="${escapeHtml(item.id)}">
+        <div class="pr-row" data-id="${escapeAttr(item.id)}">
           <label class="pr-toggle-wrap checkbox flex-container" title="启用/禁用（仅影响该预设）">
             <input type="checkbox" class="pr-toggle" ${item.enabled ? 'checked' : ''} />
             <span class="pr-toggle-on fa-solid fa-toggle-on fa-lg" title="点击禁用"></span>
@@ -323,7 +347,12 @@ function renderNativePresetRegexContent(presetName) {
     })
     .join('');
 
-  panel.find('#preset-regex-list').html(rows || `<div class="preset-regex-empty">当前预设未绑定任何正则。</div>`);
+  const nativeHeading = `<div class="pr-heading"><strong>预设自带</strong>
+    <label><input type="checkbox" class="pr-allow" ${allowed ? 'checked' : ''} />允许本预设运行正则</label></div>`;
+  const content = (nativeRows ? nativeHeading + nativeRows : '') +
+    (rows ? '<div class="pr-heading"><strong>绑定的全局正则</strong></div>' + rows : '');
+  const empty = term ? '没有匹配的正则。' : bound.length ? '绑定的全局正则在本机不存在。' : '本预设没有自带或绑定的正则。';
+  panel.find('#preset-regex-list').html(content || `<div class="preset-regex-empty">${empty}</div>`);
 }
 
 function bindNativePresetRegexPanelEvents(presetName) {
@@ -333,13 +362,35 @@ function bindNativePresetRegexPanelEvents(presetName) {
   if (!panel.length) return;
   ensureNativePresetRegexPanelContent(panel);
 
-  const debouncedSearch = debounce(() => renderNativePresetRegexContent(presetName), 250);
+  const debouncedSearch = debounce(() => renderNativePresetRegexContent(presetName), 100);
   panel.find('#preset-regex-search').off('input').on('input', debouncedSearch);
 
   panel
     .find('#preset-regex-list')
-    .off('change', '.pr-toggle')
-    .on('change', '.pr-toggle', async function () {
+    .off('change.wptRegex')
+    .on('change.wptRegex', '.pr-allow, .pr-embedded', function () {
+      // Delegate to TT so its own permission, save and chat refresh flow runs.
+      const ctx = getSillyTavernContext();
+      const manager = ctx.getPresetManager?.('openai');
+      if (manager?.getSelectedPresetName() !== presetName || ctx.mainApi !== 'openai') {
+        this.checked = !this.checked;
+        notify.warning('请先切回对应的聊天补全预设。');
+        return;
+      }
+      const permission = this.classList.contains('pr-allow');
+      let target = document.getElementById('regex_preset_toggle');
+      if (!permission) {
+        const { index, script } = this.closest('.pr-row').dataset;
+        const current = getEmbeddedScripts(manager, presetName)[Number(index)];
+        const matches = [...document.querySelectorAll('#saved_preset_scripts .regex-script-label')].filter(item => item.id === script);
+        target = script && current && String(current.id) === script && matches.length === 1
+          ? matches[0].querySelector('.disable_regex') : null;
+      }
+      if (!target || target.disabled) notify.warning('酒馆正则列表尚未就绪，请到「扩展 → 正则」检查。');
+      else $(target).prop('checked', permission ? this.checked : !this.checked).trigger('input');
+      renderNativePresetRegexContent(presetName);
+    })
+    .on('change.wptRegex', '.pr-toggle:not(.pr-embedded)', async function () {
       const $row = $(this).closest('.pr-row');
       const id = String($row.data('id'));
       const enabled = $(this).is(':checked');
@@ -608,6 +659,9 @@ function bindNativeRegexPanelEvents() {
 }
 
 function updateNativeRegexPanel(presetName) {
+  const selected = getSillyTavernContext().getPresetManager?.('openai')?.getSelectedPresetName();
+  if (selected && selected !== presetName) return;
+  if (lastNativeRegexPanelPresetName !== presetName) getJQuery()('#preset-regex-search').val('');
   setLastNativeRegexPanelPresetName(presetName);
   ensureNativeRegexPanelContentGuard();
   try {
@@ -616,20 +670,8 @@ function updateNativeRegexPanel(presetName) {
 
     if (!panel.length) return;
     ensureNativePresetRegexPanelContent(panel);
-    const bindings = getPresetRegexBindings(presetName);
-    const count = Array.isArray(bindings.bound)
-      ? bindings.bound.length
-      : Array.isArray(bindings.exclusive)
-        ? bindings.exclusive.length
-        : 0;
-    panel.find('#st-regex-binding-status').text(`预设: ${presetName}（已绑定 ${count} 个正则）`);
-
-    try {
-      renderNativePresetRegexContent(presetName);
-      bindNativePresetRegexPanelEvents(presetName);
-    } catch {
-      /* ignore */
-    }
+    renderNativePresetRegexContent(presetName);
+    bindNativePresetRegexPanelEvents(presetName);
   } catch (e) {
     console.warn('更新原生正则面板失败:', e);
   }

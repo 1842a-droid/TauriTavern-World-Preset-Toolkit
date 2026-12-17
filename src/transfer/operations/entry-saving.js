@@ -1,45 +1,34 @@
-import { getPresetDataFromManager } from '../preset/preset-manager.js';
+import { promptSnapshot } from '../../../modules/preset-state.js';
 import { syncNativePromptManagerIfActive } from '../preset/native-sync.js';
+
+// Edit an isolated draft. getCompletionPresetByName returns TT's live cache.
+export function getTransferPresetDraft(manager, name) {
+  const preset = manager.getSelectedPresetName?.() === name
+    ? promptSnapshot(manager, name)
+    : structuredClone(manager.getCompletionPresetByName(name));
+  if (!Array.isArray(preset?.prompts)) throw new Error('无法获取预设条目，请重新加载预设');
+  return preset;
+}
 
 async function saveEntryChanges(apiInfo, presetName, originalEntry, updatedEntry) {
   try {
-    const presetData = getPresetDataFromManager(apiInfo, presetName);
-    if (!presetData) throw new Error('无法获取预设数据');
-
-    if (!presetData.prompts) presetData.prompts = [];
-
-    // 查找要更新的条目
-    const entryIndex = presetData.prompts.findIndex(
-      p => p.name === originalEntry.name || (p.identifier && p.identifier === originalEntry.identifier),
-    );
-
-    if (entryIndex === -1) {
+    const presetData = getTransferPresetDraft(apiInfo.presetManager, presetName);
+    const matches = presetData.prompts.filter(p => p && (originalEntry.identifier
+      ? p.identifier === originalEntry.identifier
+      : p.name === originalEntry.name));
+    if (!matches.length) {
       throw new Error(`未找到条目 "${originalEntry.name}"`);
     }
+    if (matches.length !== 1) throw new Error('无法唯一确定要编辑的条目，请刷新后重试');
+    const [existingPrompt] = matches;
 
-    // 检查新名称是否与其他条目冲突（除了当前条目）
-    const nameConflict = presetData.prompts.find((p, index) => index !== entryIndex && p.name === updatedEntry.name);
-
-    if (nameConflict) {
+    if (updatedEntry.name && updatedEntry.name !== existingPrompt.name && presetData.prompts.some(p => p?.name === updatedEntry.name)) {
       throw new Error(`条目名称 "${updatedEntry.name}" 已存在`);
     }
 
-    // 更新条目，确保保留所有字段包括新版本字段
-    const existingPrompt = presetData.prompts[entryIndex];
-    presetData.prompts[entryIndex] = {
-      ...existingPrompt, // 保留所有现有字段
-      name: updatedEntry.name,
-      role: updatedEntry.role,
-      content: updatedEntry.content,
-      injection_depth: updatedEntry.injection_depth,
-      injection_position: updatedEntry.injection_position,
-      injection_order: updatedEntry.injection_order,
-      injection_trigger: updatedEntry.injection_trigger,
-      // 确保保留其他可能的字段如 forbid_overrides, system_prompt 等
-      forbid_overrides: existingPrompt.forbid_overrides || false,
-      system_prompt: existingPrompt.system_prompt || false,
-      marker: existingPrompt.marker || false,
-    };
+    for (const field of ['name', 'role', 'content', 'injection_depth', 'injection_position', 'injection_order', 'injection_trigger']) {
+      if (Object.hasOwn(updatedEntry, field)) existingPrompt[field] = updatedEntry[field];
+    }
 
     // 保存预设
     await apiInfo.presetManager.savePreset(presetName, presetData, { skipUpdate: true });

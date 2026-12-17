@@ -8,8 +8,6 @@ import {
   updateNativeEntryStatesPanel,
   renderNativeEntryStatesContent,
   bindNativeEntryStatesPanelEvents,
-  renderNativePresetRegexContent,
-  bindNativePresetRegexPanelEvents,
   updateNativeRegexPanel,
 } from '../ui/native-panel.js';
 
@@ -367,25 +365,6 @@ let globalPresetListener = {
         if (typeof updateNativeRegexPanel === 'function') {
           updateNativeRegexPanel(toPreset);
 
-          // 如果面板已经展开，则刷新列表并保留筛选/搜索状态
-          try {
-            const $ = getJQuery();
-            const panel = $('#st-native-regex-panel');
-            if (panel.length) {
-              const $content = panel.find('.content');
-              const expanded = $content.is(':visible');
-              const searchVal = $('#preset-regex-search').val();
-
-              if (expanded) {
-                renderNativePresetRegexContent(toPreset);
-                bindNativePresetRegexPanelEvents(toPreset);
-
-                if (searchVal) $('#preset-regex-search').val(searchVal);
-              }
-            }
-          } catch {
-            // 忽略原生面板更新异常
-          }
         }
 
         // Keep polling as a fallback; hook/event reliability varies by environment.

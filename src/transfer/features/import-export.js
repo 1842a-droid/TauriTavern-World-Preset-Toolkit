@@ -4,7 +4,8 @@ import { PT } from '../core/api-compat.js';
 import { cloneDeep, ensureViewportCssVars, escapeHtml, generateUUID, getCurrentApiInfo, getJQuery, getSillyTavernContext } from '../core/utils.js';
 import { notify } from '../core/notify.js';
 import { getCssVar } from '../core/color-utils.js';
-import { getPresetRegexBindings, getAllAvailableRegexes, savePresetRegexBindings } from './regex-binding.js';
+import { getPresetRegexBindings, getAllAvailableRegexes } from './regex-binding.js';
+import { normalizePresetScripts } from './embedded-regex.js';
 import { exportRegexScriptGroupingsForBundle, importRegexScriptGroupingsFromBundle } from './regex-script-grouping.js';
 import { getPresetDataFromManager } from '../preset/preset-manager.js';
 import { CommonStyles } from '../styles/common-styles.js';
@@ -508,8 +509,7 @@ async function executeImport(bundleData, action, prefix, { importWorldbooks = tr
 
     for (const regex of bundleData.regexes) {
       // 正则名称字段是 script_name，不是 scriptName
-      const originalName = regex.script_name;
-      let regexName = regex.script_name;
+      let regexName = regex.scriptName ?? regex.script_name;
 
       // 处理正则名称
       if (action === 'rename' && prefix) {
@@ -561,17 +561,12 @@ async function executeImport(bundleData, action, prefix, { importWorldbooks = tr
     // 导入预设 - 使用 apiInfo.presetManager.savePreset 创建新预设
     const apiInfo = getCurrentApiInfo();
     if (apiInfo && apiInfo.presetManager) {
+      normalizePresetScripts(bundleData.preset);
+      bundleData.preset.extensions = { ...bundleData.preset.extensions, regexBindings: updatedBindings };
       await apiInfo.presetManager.savePreset(presetName, bundleData.preset);
     } else {
       throw new Error('无法获取预设管理器');
     }
-
-    // 等待预设保存完成后再保存正则绑定配置
-    setTimeout(async () => {
-      try {
-        await savePresetRegexBindings(presetName, updatedBindings);
-      } catch (bindingError) {}
-    }, 500);
 
     // Restore regex grouping metadata (if present in bundle) after ids were remapped.
     try {

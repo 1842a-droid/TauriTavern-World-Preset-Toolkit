@@ -8,7 +8,7 @@
     "esbuild": "^0.28.2"
   },
   "name": "tauritavern-world-preset-toolkit",
-  "version": "1.6.6",
+  "version": "1.7.0",
   "type": "module",
   "private": true,
   "scripts": {

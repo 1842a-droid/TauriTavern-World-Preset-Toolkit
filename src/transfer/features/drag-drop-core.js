@@ -26,12 +26,11 @@ function resolveEntryFromItem(side, $item) {
   const entries = getEntriesForSide(side);
   if (!Array.isArray(entries) || !entries.length) return null;
 
-  const identifier = $item.data('identifier');
+  const identifier = $item.attr('data-identifier');
   const index = parseInt($item.data('index'), 10);
 
   if (identifier) {
-    const byId = entries.find(e => e.identifier === identifier);
-    if (byId) return byId;
+    return entries.find(e => String(e.identifier) === identifier) ?? null;
   }
 
   if (!Number.isNaN(index) && index >= 0 && index < entries.length) {
@@ -72,6 +71,8 @@ function beginDragFromItem({ apiInfo, side, itemElement }) {
   dragState = {
     apiInfo,
     fromSide: side,
+    presets: { left: getPresetNameForSide('left'), right: getPresetNameForSide('right'), single: getPresetNameForSide('single') },
+    sourceEntries: getEntriesForSide(side),
     dragEntries,
     dropTarget: null,
   };
@@ -150,6 +151,10 @@ async function commitDrag() {
   const { apiInfo, fromSide, dragEntries } = state;
   const target = state.dropTarget;
   const toSide = target.side;
+  if (state.presets[fromSide] !== getPresetNameForSide(fromSide) ||
+      state.sourceEntries !== getEntriesForSide(fromSide) ||
+      state.presets[toSide] !== getPresetNameForSide(toSide) ||
+      target.referenceElement?.isConnected === false) return false;
 
   // 同侧拖拽 -> 排序
   if (toSide === fromSide) {
@@ -166,11 +171,13 @@ async function commitDrag() {
     } else {
       const $ = getJQuery();
       const $ref = $(target.referenceElement);
-      targetIdentifier = $ref.data('identifier') || null;
+      targetIdentifier = $ref.attr('data-identifier') || null;
       targetIndex = null;
     }
 
-    const targetGroupId = String(getJQuery()(target.referenceElement).closest('.pt-transfer-group-container').attr('data-group-id') ?? '').trim();
+    const targetGroupId = target.position === 'after'
+      ? String(getJQuery()(target.referenceElement).closest('.pt-transfer-group-container').attr('data-group-id') ?? '').trim()
+      : '';
 
     await executeMoveToPositionWithEntries(
       apiInfo,

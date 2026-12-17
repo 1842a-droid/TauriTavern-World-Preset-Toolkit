@@ -539,7 +539,7 @@ function displayEntries(entries, side, options = {}) {
         // 移动模式下的目标条目点击逻辑
         if (window.moveMode && window.moveMode.side === itemSide) {
           const index = parseInt($item.data('index'));
-          const identifier = $item.data('identifier');
+          const identifier = $item.attr('data-identifier');
           const targetGroupId = String($item.closest('.pt-transfer-group-container').attr('data-group-id') ?? '').trim();
           executeMoveToPosition(window.moveMode.apiInfo, itemSide, identifier, index, { targetGroupId });
           return;
@@ -668,7 +668,7 @@ function getSelectedEntries(side, options = {}) {
   // 优先使用 identifier 匹配，fallback 到 index，保持与旧单文件版本一致
   $(`${listSelector} .entry-checkbox:checked`).each(function () {
     const $item = $(this).closest('.entry-item');
-    const identifier = $item.data('identifier');
+    const identifier = $item.attr('data-identifier');
     const index = parseInt($item.data('index'));
 
     if (identifier && entries) {
@@ -677,7 +677,7 @@ function getSelectedEntries(side, options = {}) {
           const key = String(entry?.ptFavoriteKey ?? '').trim();
           return key && key === identifier;
         }
-        return entry.identifier === identifier;
+        return String(entry.identifier) === identifier;
       });
       if (entryByIdentifier) {
         identifierIndexMap.push({
@@ -723,25 +723,15 @@ function updateRenderedEntryInPlace(side, originalEntry, updatedEntry) {
   const entriesKey = side === 'single' ? 'singleEntries' : `${side}Entries`;
   const entries = window[entriesKey];
 
-  let entryIndex = -1;
-  if (Array.isArray(entries)) {
-    entryIndex = entries.findIndex(e =>
-      (e.identifier && originalEntry.identifier && e.identifier === originalEntry.identifier) ||
-      (e.name && originalEntry.name && e.name === originalEntry.name)
-    );
-    if (entryIndex !== -1) {
-      entries[entryIndex] = { ...entries[entryIndex], ...updatedEntry };
-    }
-  }
+  // A reload or change of preset replaces the entries array. Never patch a
+  // new selection just because an identically named prompt appears there.
+  const entryIndex = Array.isArray(entries) ? entries.indexOf(originalEntry) : -1;
+  if (entryIndex === -1) return false;
 
   const originalKey = originalEntry.identifier || originalEntry.name;
-  let $item = $list.find(`.entry-item[data-identifier="${escapeAttr(originalKey)}"]`);
-  if (!$item.length && entryIndex !== -1) {
-    $item = $list.find(`.entry-item[data-index="${entryIndex}"]`);
-  }
-  if (!$item.length) {
-    return false;
-  }
+  const $item = $list.find(`.entry-item[data-index="${entryIndex}"]`);
+  if ($item.length !== 1 || (originalEntry.identifier && $item.attr('data-identifier') !== originalEntry.identifier)) return false;
+  entries[entryIndex] = { ...entries[entryIndex], ...updatedEntry };
 
   const newKey = updatedEntry.identifier || updatedEntry.name || originalKey;
   $item.attr('data-identifier', newKey);

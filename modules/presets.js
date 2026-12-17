@@ -1,13 +1,13 @@
-import { createBackupTools } from './backups.js';
-import { copyLibraryToPreset, libraryPreview, listLibrary, removeLibraryRecord } from './prompt-library.js';
-import { createPresetGroups } from './preset-groups.js?v=1.6.5';
-import { getPresetListView } from './preset-list-host.js?v=1.4.0';
-import { mountDrag } from './drag.js';
-import { button, element, notify, setting, text } from './ui.js';
+import { createBackupTools } from './backups.js?v=1.7.0';
+import { copyLibraryToPreset, libraryPreview, listLibrary, removeLibraryRecord } from './prompt-library.js?v=1.7.0';
+import { createPresetGroups } from './preset-groups.js?v=1.7.0';
+import { promptSnapshot } from './preset-state.js';
+import { getPresetListView } from './preset-list-host.js?v=1.7.0';
+import { mountDrag } from './drag.js?v=1.7.0';
+import { button, element, notify, setting, text } from './ui.js?v=1.7.0';
 
 const listId = 'completion_prompt_manager_list';
-const rowSelector = '.completion_prompt_manager_prompt_draggable[data-pm-identifier]';
-const linked = ['promptDrag', 'promptWholeRow', 'promptScroll', 'promptQuickToggle'];
+const rowSelector = 'li[data-pm-identifier], li[data-wpt-group-header]';
 
 export const presetDefaults = {
     promptTools: true,
@@ -26,14 +26,14 @@ export const presetDefaults = {
 };
 
 export function createPresetTools(ctx, settings) {
-    const linkedEnabled = linked.some(key => settings[key] === true);
-    for (const key of linked) settings[key] = linkedEnabled;
     const manager = () => ctx.getPresetManager?.('openai');
     const presetName = () => manager()?.getSelectedPresetName();
-    const backup = createBackupTools(manager, settings);
     let openai;
+    const snapshot = name => promptSnapshot(manager(), name, openai?.getChatCompletionPreset);
+    const backup = createBackupTools(manager, settings, snapshot);
     let loadEditor;
     let disposeEditor;
+    let editorTarget;
     const attached = new WeakSet();
     const deletePatched = new WeakSet();
     const isCurrent = name => Boolean(name) && name === presetName();
@@ -90,7 +90,8 @@ export function createPresetTools(ctx, settings) {
             mountDrag(list, rowSelector, () => ({
                 mode: settings.promptDrag ? 'line' : 'off', wholeRow: settings.promptWholeRow,
             }), () => !list.classList.contains('wpt-group-filtered') && !list.classList.contains('wpt-duplicate-list') && !list.closest('.bai-bai-preset-vue-list-host'), {
-                acceptRow: groups.acceptRow,
+                rows: groups.dragRows,
+                context: groups.dragContext,
                 commit: groups.commitDrag,
             });
         }
@@ -126,8 +127,6 @@ export function createPresetTools(ctx, settings) {
         const presetSelect = document.getElementById('settings_preset_openai');
         if (settings.promptSwitch && document.activeElement === presetSelect && matchMedia('(pointer: coarse)').matches) presetSelect.blur();
     });
-    const afterSwitch = ctx.eventTypes?.OAI_PRESET_CHANGED_AFTER;
-    if (afterSwitch) ctx.eventSource.on(afterSwitch, update);
 
     function installAdjacentPresetSelection() {
         const host = manager();
@@ -152,47 +151,33 @@ export function createPresetTools(ctx, settings) {
     const savedButton = '#completion_prompt_manager_popup_entry_form_save';
     document.addEventListener('click', event => {
         const clicked = event.target.closest?.(savedButton);
-        if (!clicked || !(settings.saveAfterEdit || settings.promptQuickToggle)) return;
-        const before = clicked.dataset.pmPrompt;
+        if (!clicked || !settings.saveAfterEdit) return;
+        const id = clicked.dataset.pmPrompt;
         const name = presetName();
         const popup = clicked.closest('#completion_prompt_manager_popup');
-        const wasOpen = popup?.classList.contains('openDrawer');
         const pm = promptManager();
-        const existing = pm?.getPromptById(before);
-        if (!wasOpen || !existing) return;
-        // Preserve native form handling and let the next token refresh reconcile the list.
-        if (settings.promptQuickToggle && typeof pm.renderNowAndRefresh === 'function') {
-            const render = pm.renderNowAndRefresh;
-            const fast = () => {
-                const row = Array.from(document.getElementById(listId)?.querySelectorAll('[data-pm-identifier]') ?? [])
-                    .find(item => item.dataset.pmIdentifier === before);
-                const title = row?.querySelector('[data-pm-name]');
-                if (title) {
-                    title.dataset.pmName = existing.name;
-                    const label = [...title.childNodes].reverse().find(node => node.nodeType === Node.TEXT_NODE && node.textContent.trim());
-                    if (label) label.textContent = ` ${existing.name}`;
-                }
-                pm.renderDebounced?.();
-            };
-            pm.renderNowAndRefresh = fast;
-            queueMicrotask(() => { if (pm.renderNowAndRefresh === fast) pm.renderNowAndRefresh = render; });
-        }
-        setTimeout(() => {
-            if (!settings.saveAfterEdit || popup.classList.contains('openDrawer') || !isCurrent(name) || !pm.getPromptById(before)) return;
-            manager()?.savePreset(name).catch(error => notify(error.message, 'error'));
-        }, 0);
+        if (!id || !name || !pm || !popup?.classList.contains('openDrawer')) return;
+        // Run after the native form handler, which only closes a valid form.
+        clicked.addEventListener('click', async saved => {
+            if (saved !== event || popup.classList.contains('openDrawer') || !isCurrent(name) || !pm.getPromptById(id)) return;
+            try {
+                await groups.saveEdited(name, snapshot(name));
+            } catch (error) {
+                notify('条目已编辑，但预设保存失败。' + error.message, 'error');
+            }
+        }, { once: true });
     }, true);
 
     async function syncEditor() {
         const target = document.getElementById('completion_prompt_manager_popup_entry_form_prompt');
-        if (!settings.promptEditor || !target) {
+        if (!settings.promptEditor || target !== editorTarget) {
             disposeEditor?.();
             disposeEditor = null;
-            return;
+            editorTarget = target;
         }
-        if (disposeEditor || loadEditor) return;
+        if (!settings.promptEditor || !target || disposeEditor || loadEditor) return;
         loadEditor = import('./editor.bundle.js').then(module => {
-            if (settings.promptEditor && target.isConnected) disposeEditor = module.enhance(target);
+            if (settings.promptEditor && editorTarget?.isConnected) disposeEditor = module.enhance(editorTarget);
         }).catch(error => {
             console.warn('[世界书与预设工具箱] CodeMirror 加载失败', error);
             settings.promptEditor = false;
@@ -202,15 +187,6 @@ export function createPresetTools(ctx, settings) {
 
     function render(save) {
         const controls = element('div', { className: 'wpt-preset-options' });
-        const toggle = (key, label) => setting(settings, key, label, () => {
-            if (linked.includes(key)) {
-                for (const related of linked) settings[related] = settings[key];
-                for (const field of controls.querySelectorAll('[data-wpt-linked]')) {
-                    field.checked = settings[key];
-                }
-            }
-            save();
-        });
         const options = [
             ['promptEditor', '预设内容 CodeMirror 编辑器'],
             ['promptScroll', '预设界面滚动优化'],
@@ -218,19 +194,18 @@ export function createPresetTools(ctx, settings) {
             ['promptDrag', '预设条目拖拽优化'],
             ['promptWholeRow', '手机预设条目整条拖拽'],
             ['promptSwitch', '切换预设快速刷新'],
-            ['promptQuickToggle', '预设快速操作'],
+            ['promptQuickToggle', '快速切换条目开关'],
             ['promptTools', '预设分组'],
             ['promptEditInMenu', '分组后把编辑按钮收进菜单'],
             ['saveAfterEdit', '保存条目后自动保存预设'],
         ];
         for (const [key, label] of options) {
-            const control = toggle(key, label);
-            if (linked.includes(key)) control.querySelector('input').dataset.wptLinked = '';
-            controls.append(control);
+            controls.append(setting(settings, key, label, save));
         }
         return element('div', {},
             element('fieldset', { className: 'wpt-preset-fieldset' }, element('legend', { textContent: '预设优化' }), controls),
-            text('点条目右侧的「⋯」展开操作。双击条目空白处，可以标记分组首尾或移动单条。'),
+            text('拖动左侧手柄可调整条目或整组顺序。手机开启整条拖拽后，也可以长按标题拖动。'),
+            text('点「⋯」展开操作，双击条目空白处可标记分组首尾或移动单条。'),
             makeLibrary(),
             backup.render(save));
     }

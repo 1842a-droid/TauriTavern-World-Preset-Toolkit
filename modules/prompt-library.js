@@ -1,6 +1,6 @@
-import { storage } from './backups.js';
+import { storage } from './backups.js?v=1.7.0';
 import { favoritesPath, readGroupData, serializeFavorites } from './group-data.js';
-import { button, element, notify, select, text } from './ui.js';
+import { button, element, notify, select, text } from './ui.js?v=1.7.0';
 
 const libraryKey = (name, id) => JSON.stringify([name, id]);
 

@@ -77,6 +77,7 @@ import { mountGlobalStyles } from './core/extensions-menu.js';
 import { mountGroupTransfer } from '../../modules/group-transfer-ui.js';
 import { initNativePresetListGrouping, initWorldbookGroupingUi } from './core/worldbook-grouping.js';
 import { initWorldbookEntryGroupingUi } from './ui/worldbook-entry-grouping-ui.js';
+import { normalizePresetScripts } from './features/embedded-regex.js';
 export { queueApplyGrouping as refreshWorldOrder } from './ui/worldbook-entry-grouping-ui.js';
 export { mountThemeLibrary } from './ui/theme-library.js';
 import { exposeModuleMembersToWindow, registerPresetTransferNamespace } from './core/window-expose.js';
@@ -171,12 +172,29 @@ exposeModuleMembersToWindow([
 ]);
 
 let initialized = false;
+let watchingScripts = false;
 
 export function initializeGroupedSelectors() {
+  const ctx = Utils.getSillyTavernContext();
+  if (!watchingScripts && ctx.eventSource && ctx.eventTypes) {
+    watchingScripts = true;
+    const events = ctx.eventTypes;
+    if (events.OAI_PRESET_IMPORT_READY) ctx.eventSource.on(events.OAI_PRESET_IMPORT_READY, ({ data }) => normalizePresetScripts(data));
+    if (events.OAI_PRESET_CHANGED_BEFORE) ctx.eventSource.on(events.OAI_PRESET_CHANGED_BEFORE, ({ preset }) => normalizePresetScripts(preset));
+    if (events.OAI_PRESET_CHANGED_AFTER) ctx.eventSource.on(events.OAI_PRESET_CHANGED_AFTER, () => {
+      const name = ctx.getPresetManager?.('openai')?.getSelectedPresetName();
+      if (name && document.getElementById('st-native-regex-panel')) NativePanel.updateNativeRegexPanel(name);
+    });
+  }
   initNativePresetListGrouping();
   const settings = SettingsManager.loadTransferSettings();
   if (settings.worldbookGroupingEnabled) initWorldbookGroupingUi();
   initWorldbookEntryGroupingUi(settings.worldbookEntryGroupingEnabled);
+  // Extensions can be loaded after APP_READY, without opening the Transfer tab.
+  if (RegexBinding.getRegexBindingEnabled() && document.getElementById('openai_api-presets') &&
+      ctx.getPresetManager?.('openai')) {
+    NativePanel.ensureNativeRegexPanelInjected();
+  }
 }
 
 export function initializeTransfer(host) {

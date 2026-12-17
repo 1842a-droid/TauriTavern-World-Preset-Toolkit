@@ -168,15 +168,15 @@ async function savePresetRegexBindings(presetName, bindings) {
       const presetObj = apiInfo.presetManager.getCompletionPresetByName(presetName);
       if (!presetObj) throw new Error(`Preset "${presetName}" not found`);
 
-      if (!presetObj.extensions) presetObj.extensions = {};
-      presetObj.extensions.regexBindings = normalizedBindings;
-
-      await apiInfo.presetManager.savePreset(presetName, presetObj, { skipUpdate: false });
-
-      const cachedPreset = PT.API.getPreset(presetName);
-      if (cachedPreset) {
-        if (!cachedPreset.extensions) cachedPreset.extensions = {};
-        cachedPreset.extensions.regexBindings = normalizedBindings;
+      const manager = apiInfo.presetManager;
+      const extensions = { ...presetObj.extensions, regexBindings: normalizedBindings };
+      await manager.savePreset(presetName, { ...presetObj, extensions }, { skipUpdate: true });
+      const cached = manager.getCompletionPresetByName(presetName);
+      if (cached) cached.extensions = { ...cached.extensions, regexBindings: normalizedBindings };
+      if (manager.getSelectedPresetName() === presetName) {
+        const current = manager.getPresetList().settings;
+        current.extensions = { ...current.extensions, regexBindings: structuredClone(normalizedBindings) };
+        apiInfo.context?.saveSettingsDebounced?.();
       }
 
       return true;

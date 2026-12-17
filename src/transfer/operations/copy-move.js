@@ -1,6 +1,7 @@
 import { notify } from '../core/notify.js';
 import { getJQuery } from '../core/utils.js';
-import { getPresetDataFromManager } from '../preset/preset-manager.js';
+import { getTransferPresetDraft } from './entry-saving.js';
+import { readGroupData } from '../../../modules/group-data.js';
 import { assignNewStitchMeta } from '../preset/stitch-meta.js';
 import { getOrCreateDummyCharacterPromptOrder } from '../preset/prompt-order-utils.js';
 import { getSelectedEntries, loadAndDisplayEntries } from '../display/entry-display.js';
@@ -143,8 +144,7 @@ async function duplicatePresetEntries(apiInfo, presetName, sourceEntries, option
     throw new Error('No valid entries were provided for duplication.');
   }
 
-  const presetData = getPresetDataFromManager(apiInfo, presetName);
-  if (!presetData.prompts) presetData.prompts = [];
+  const presetData = getTransferPresetDraft(apiInfo.presetManager, presetName);
 
   const characterPromptOrder = getOrCreateDummyCharacterPromptOrder(presetData);
   const orderedIdentifiersBeforeCopy = characterPromptOrder.order
@@ -304,45 +304,51 @@ function startMoveMode(side, apiInfo) {
   $(`#${side}-side, #${side}-container`).addClass('move-target');
 }
 
-// 内部共享的移动逻辑，与 UI 模式解耦
-async function applyMoveToPosition(apiInfo, presetName, selectedEntries, targetIdentifier, targetIndex, options = {}) {
-  const presetData = getPresetDataFromManager(apiInfo, presetName);
-  if (!presetData.prompts) presetData.prompts = [];
-
-  const characterPromptOrder = getOrCreateDummyCharacterPromptOrder(presetData);
-
-  // 移除选中条目的 order 条目
-  const selectedIdentifiers = new Set(selectedEntries.map(e => e.identifier));
-  characterPromptOrder.order = characterPromptOrder.order.filter(o => !selectedIdentifiers.has(o.identifier));
-
-  // 确定插入位置
-  let insertIndex;
-  if (targetIndex === 'top') {
-    insertIndex = 0; // 顶部
-  } else if (targetIndex === 'bottom') {
-    insertIndex = characterPromptOrder.order.length; // 底部
-  } else {
-    // 找到目标条目真实所在位置
-    const targetOrderIndex = characterPromptOrder.order.findIndex(o => o.identifier === targetIdentifier);
-    insertIndex = targetOrderIndex >= 0 ? targetOrderIndex + 1 : characterPromptOrder.order.length;
+// Operate only on a draft. Moving to the top, bottom or an ungrouped
+// neighbour changes order, never the membership of the selected prompts.
+export function moveTransferPrompts(presetData, selectedEntries, targetIdentifier, targetIndex, targetGroupId = '') {
+  const characterPromptOrder = presetData.prompt_order?.find(bucket => String(bucket?.character_id) === '100001')
+    ?? getOrCreateDummyCharacterPromptOrder(presetData);
+  const selectedById = new Map(selectedEntries.map(e => [e.identifier, e]));
+  const selectedIdentifiers = new Set(selectedById.keys());
+  const available = new Set(presetData.prompts.map(p => p?.identifier));
+  if (!selectedIdentifiers.size || selectedEntries.some(e => !e.identifier || !available.has(e.identifier))) {
+    throw new Error('条目已变化，请刷新后重试');
   }
+  const moved = [];
+  const rest = [];
+  for (const row of characterPromptOrder.order) {
+    (selectedIdentifiers.has(row.identifier) ? moved : rest).push(row);
+  }
+  // Entries in the "not inserted" view don't have order records yet.
+  const inserted = new Set(moved.map(row => row.identifier));
+  for (const id of selectedIdentifiers) {
+    if (!inserted.has(id)) moved.push({ identifier: id, enabled: selectedById.get(id).enabled ?? true });
+  }
+  let index = 0;
+  if (targetIndex === 'bottom') index = rest.length;
+  else if (targetIndex !== 'top') {
+    const anchor = rest.findIndex(row => row.identifier === targetIdentifier);
+    if (anchor < 0) throw new Error('请选择一个未被移动的目标条目');
+    index = anchor + 1;
+  }
+  rest.splice(index, 0, ...moved);
+  if (targetGroupId) {
+    if (!readGroupData(presetData.extensions).groups.some(group => group.id === targetGroupId)) {
+      throw new Error('目标分组已变化，请刷新后重试');
+    }
+    applyGroupingChangesToPresetData(presetData, rest.map(row => row.identifier), {
+      movedIdentifiers: selectedIdentifiers,
+      reassignOptions: { targetGroupId },
+    });
+  }
+  characterPromptOrder.order = rest;
+}
 
-  // 插入选中条目到目标位置
-  const newOrderEntries = selectedEntries.map(entry => ({
-    identifier: entry.identifier,
-    enabled: true,
-  }));
-
-  characterPromptOrder.order.splice(insertIndex, 0, ...newOrderEntries);
-
-  const orderedIdentifiers = characterPromptOrder.order.map(entry => String(entry?.identifier ?? '').trim()).filter(Boolean);
-  applyGroupingChangesToPresetData(presetData, orderedIdentifiers, {
-    movedIdentifiers: selectedEntries.map(entry => entry?.identifier),
-    reassignOptions: {
-      targetIdentifier: targetIndex === 'top' || targetIndex === 'bottom' ? null : targetIdentifier,
-      targetGroupId: String(options?.targetGroupId ?? '').trim(),
-    },
-  });
+async function applyMoveToPosition(apiInfo, presetName, selectedEntries, targetIdentifier, targetIndex, options = {}) {
+  if (options.side && getPresetNameForSide(options.side) !== presetName) throw new Error('预设已切换，请重新选择条目');
+  const presetData = getTransferPresetDraft(apiInfo.presetManager, presetName);
+  moveTransferPrompts(presetData, selectedEntries, targetIdentifier, targetIndex, options.targetGroupId);
 
   await apiInfo.presetManager.savePreset(presetName, presetData, { skipUpdate: true });
   await syncNativePromptManagerIfActive(apiInfo, presetName, presetData);

@@ -7,15 +7,18 @@ export function element(tag, properties = {}, ...children) {
 export function button(label, action, title = label) {
     const control = element('button', { type: 'button', className: 'menu_button wpt-button', textContent: label, title });
     control.addEventListener('click', async () => {
-        if (control.disabled) return;
-        control.disabled = true;
+        // Actions such as pagination and "select all" own the final disabled state.
+        // A busy flag blocks repeat clicks without moving keyboard focus.
+        if (control.disabled || control.hasAttribute('aria-busy')) return;
+        control.setAttribute('aria-busy', 'true');
         try {
-            await action(control);
+            const result = action(control);
+            if (typeof result?.then === 'function') await result;
         } catch (error) {
-            notify(error.message || String(error), 'error');
+            notify(error?.message || String(error), 'error');
             console.error('[世界书与预设工具箱]', error);
         } finally {
-            control.disabled = false;
+            control.removeAttribute('aria-busy');
         }
     });
     return control;
@@ -30,7 +33,7 @@ export function setting(settings, key, label, change, values = null) {
     if (values) {
         control = select(values, settings[key]);
     } else if (typeof settings[key] === 'number') {
-        control = element('input', { type: 'number', min: 1, max: 1000, className: 'text_pole', value: settings[key] });
+        control = element('input', { type: 'number', inputMode: 'numeric', min: 1, max: 1000, className: 'text_pole', value: settings[key] });
     } else {
         control = element('input', { type: 'checkbox', checked: Boolean(settings[key]) });
     }
@@ -39,6 +42,7 @@ export function setting(settings, key, label, change, values = null) {
         else if (control.type === 'number') {
             if (!control.checkValidity() || !control.value) {
                 control.value = settings[key];
+                notify(`「${label}」请填写 ${control.min} 到 ${control.max} 的整数，已保留原值。`, 'warning');
                 return;
             }
             settings[key] = control.valueAsNumber;

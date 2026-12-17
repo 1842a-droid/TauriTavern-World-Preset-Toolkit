@@ -1,6 +1,7 @@
 // ==================== 条目状态核心管理 ====================
 
 import { PT } from '../core/api-compat.js';
+import { promptSnapshot } from '../../../modules/preset-state.js';
 import { getCurrentApiInfo } from '../core/utils.js';
 import { getPresetDataFromManager, getOrderedPromptEntries } from '../preset/preset-manager.js';
 import { syncStitchPatchSnapshot } from './preset-stitch-state.js';
@@ -59,14 +60,19 @@ export function hookPresetSaveToProtectExtensions() {
       let hasEntryStatesInSettings;
       let hasEntryGroupingInSettings;
       try {
-        const existingPreset = PT.API.getPreset(name);
+        const existingPreset = this.getCompletionPresetByName?.(name) ?? PT.API.getPreset(name);
         existingExtensions = existingPreset?.extensions || {};
 
         if (!settings) {
-          const fullPreset = this.getCompletionPresetByName(name);
-          settings = name === this.getSelectedPresetName?.() || !fullPreset
-            ? this.getPresetSettings(name)
-            : fullPreset;
+          const active = name === this.getSelectedPresetName?.();
+          if (this.apiId === 'openai' && !active && !existingPreset) {
+            throw new Error('未找到要保存的预设，请等预设加载完成后重试。');
+          } else if (this.apiId === 'openai' && active) {
+            const { getChatCompletionPreset } = await import('/scripts/openai.js');
+            settings = promptSnapshot(this, name, getChatCompletionPreset);
+          } else {
+            settings = !active && existingPreset ? existingPreset : this.getPresetSettings(name);
+          }
         }
 
         settings = { ...settings, extensions: { ...settings.extensions } };
@@ -84,6 +90,7 @@ export function hookPresetSaveToProtectExtensions() {
           settings.extensions.regexBindings = existingExtensions.regexBindings;
         }
       } catch (error) {
+        if (!input && this.apiId === 'openai') throw error;
         console.error('[EntryStates] 读取预设扩展数据失败，使用原始数据:', error);
         return originalSavePreset.call(this, name, input, options);
       }

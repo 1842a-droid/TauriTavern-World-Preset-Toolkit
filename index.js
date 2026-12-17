@@ -1,7 +1,7 @@
-import { applyWorldLayoutDefaults, createWorldTools, worldDefaults } from './modules/world.js?v=1.6.6';
-import { createPresetTools, presetDefaults } from './modules/presets.js?v=1.6.6';
-import { button, element } from './modules/ui.js';
-import { mountFloorMenu, openFloorManager } from './modules/floors.js?v=1.6.6';
+import { applyWorldLayoutDefaults, createWorldTools, worldDefaults } from './modules/world.js?v=1.7.0';
+import { createPresetTools, presetDefaults } from './modules/presets.js?v=1.7.0';
+import { button, element } from './modules/ui.js?v=1.7.0';
+import { mountFloorMenu, openFloorManager } from './modules/floors.js?v=1.7.0';
 
 const key = 'worldPresetToolkit';
 const title = '世界书与预设工具箱';
@@ -10,9 +10,9 @@ let transferModule;
 
 function getTransfer() {
     if (!transferModule) {
-        const link = element('link', { rel: 'stylesheet', href: new URL('./modules/transfer.bundle.css?v=1.6.6', import.meta.url).href });
+        const link = element('link', { rel: 'stylesheet', href: new URL('./modules/transfer.bundle.css?v=1.7.0', import.meta.url).href });
         document.head.append(link);
-        transferModule = import('./modules/transfer.bundle.js?v=1.6.6').catch(error => {
+        transferModule = import('./modules/transfer.bundle.js?v=1.7.0').catch(error => {
             link.remove();
             transferModule = null;
             throw error;
@@ -147,22 +147,21 @@ function start() {
             if (!promptRowsChanged && target.id === 'completion_prompt_manager_list') {
                 promptRowsChanged = [...addedNodes, ...removedNodes].some(node => node.matches?.('li[data-pm-identifier]'));
             }
-            if (!changedWorld && target.closest('#world_popup_entries_list')) changedWorld = true;
+            if (target.closest('.cm-editor, .wpt-editor, .select2-dropdown, .prompt_manager_prompt_tokens, .wpt-row-extra, .wpt-group-header, .wpt-prompt-toolbar, .wpt-favorite-group, #st-native-regex-panel, #st-native-entry-states-panel')) continue;
+            const inserted = [...addedNodes].filter(node => node.nodeType === 1);
+            if (!changedWorld && (target.id === 'world_popup_entries_list' || (inserted.length && target.closest('#world_popup_entries_list') &&
+                inserted.some(node => node.matches('input, select, textarea, .world_entry_edit') || node.querySelector('input, select, textarea'))))) changedWorld = true;
             if (!changedWorld && target.closest('#WorldInfo, #world_popup') && [...addedNodes].some(node => node.nodeType === 1 &&
                 (node.id === 'world_popup_entries_list' || node.querySelector('#world_popup_entries_list')))) changedWorld = true;
-            if (!changedPreset && target.closest('#completion_prompt_manager, #openai_settings')
-                && !target.closest('.wpt-row-extra, .wpt-group-header, .wpt-prompt-toolbar, .wpt-favorite-group')) changedPreset = true;
-            if (!changedPreset && [...addedNodes].some(node => node.id === 'completion_prompt_manager'
-                || node.querySelector?.('#completion_prompt_manager_list'))) changedPreset = true;
+            if (!changedPreset && inserted.length && target.closest('#completion_prompt_manager, #openai_settings') &&
+                inserted.some(node => !node.matches('.wpt-row-extra, .wpt-group-header, .wpt-prompt-toolbar, .wpt-favorite-group, .prompt_manager_prompt_tokens, .wpt-native-collapse'))) changedPreset = true;
+            if (!changedPreset && inserted.some(node => node.id === 'completion_prompt_manager'
+                || node.id === 'completion_prompt_manager_list' || node.querySelector('#completion_prompt_manager_list'))) changedPreset = true;
             if (changedWorld && promptRowsChanged) break;
         }
         // A preset change event can precede the native async row refresh. Reconcile
         // the final rows before paint, ignoring our own buttons and group headers.
-        if (promptRowsChanged) {
-            changedPreset = false;
-            presetDirty = false;
-            preset.update();
-        }
+        changedPreset ||= promptRowsChanged;
         const floorMenuReady = document.getElementById('extensionsMenu') &&
             !document.querySelector('#wpt-floor-manager, #bai_bai_toolkit_floor_directory_button');
         if (changedWorld || changedPreset || floorMenuReady || !document.getElementById(drawerId)) schedule(changedWorld, changedPreset);

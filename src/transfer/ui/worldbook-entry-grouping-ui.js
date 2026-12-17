@@ -735,7 +735,9 @@ function setupListObserver() {
     applyGroupingTimer = setTimeout(() => queueApplyGrouping(), 50);
   });
 
-  observer.observe($list[0], { childList: true, subtree: true });
+  // TT appends the page as direct children. Typing, syntax highlighting and
+  // select menus inside a row must not reload and sort the whole book.
+  observer.observe($list[0], { childList: true });
   listObserver = observer;
 
   $list

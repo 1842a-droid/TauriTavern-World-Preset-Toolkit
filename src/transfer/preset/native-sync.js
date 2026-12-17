@@ -9,46 +9,16 @@ import { getJQuery } from '../core/utils.js';
  */
 export function isCurrentActivePreset(presetName, apiInfo) {
   if (!presetName) return false;
-  const targetName = String(presetName).trim().toLowerCase();
-
+  const manager = apiInfo?.presetManager;
   try {
-    const loaded = PT.API.getLoadedPresetName?.();
-    if (loaded && String(loaded).trim().toLowerCase() === targetName) {
-      return true;
-    }
+    // Prefer the owning manager over the global API, which can still refer to
+    // the previous selection during an async switch.
+    if (manager?.getSelectedPresetName) return manager.getSelectedPresetName() === presetName;
+    const current = apiInfo?.context?.chatCompletionSettings?.preset_settings_openai ?? PT.API.getLoadedPresetName?.();
+    return (current ?? getJQuery()('#settings_preset_openai option:selected').text()) === presetName;
   } catch {
-    /* ignore */
+    return false;
   }
-
-  try {
-    const selected = apiInfo?.presetManager?.getSelectedPresetName?.();
-    if (selected && String(selected).trim().toLowerCase() === targetName) {
-      return true;
-    }
-  } catch {
-    /* ignore */
-  }
-
-  try {
-    const $ = getJQuery();
-    const text = $('#settings_preset_openai option:selected').text();
-    if (text && text.trim().toLowerCase() === targetName) {
-      return true;
-    }
-  } catch {
-    /* ignore */
-  }
-
-  try {
-    const oai = apiInfo?.context?.chatCompletionSettings;
-    if (oai?.preset_settings_openai && String(oai.preset_settings_openai).trim().toLowerCase() === targetName) {
-      return true;
-    }
-  } catch {
-    /* ignore */
-  }
-
-  return false;
 }
 
 /**
@@ -115,6 +85,9 @@ export async function syncNativePromptManagerIfActive(apiInfo, presetName, updat
       apiInfo?.presetManager?.getPresetList?.()?.settings ||
       apiInfo?.context?.chatCompletionSettings;
 
+    if (!isCurrentActivePreset(presetName, apiInfo) ||
+      (oaiSettings?.preset_settings_openai && oaiSettings.preset_settings_openai !== presetName)) return false;
+
     if (oaiSettings) {
       if (Array.isArray(presetData.prompts)) {
         oaiSettings.prompts = structuredClone(presetData.prompts);
@@ -172,7 +145,7 @@ export async function syncNativePromptManagerIfActive(apiInfo, presetName, updat
     // Re-apply native entry states panel
     try {
       const { updateNativeEntryStatesPanel } = await import('../ui/native-panel.js');
-      updateNativeEntryStatesPanel?.(presetName);
+      if (isCurrentActivePreset(presetName, apiInfo)) updateNativeEntryStatesPanel?.(presetName);
     } catch {
       /* ignore */
     }
