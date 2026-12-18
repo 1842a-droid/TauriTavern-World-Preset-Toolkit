@@ -1,5 +1,5 @@
-import { button, element, notify, section, setting, text } from './ui.js?v=1.7.1';
-import { presetWriteIssue } from './preset-state.js?v=1.7.1';
+import { button, element, notify, section, setting, text } from './ui.js?v=1.8.0';
+import { presetWriteIssue } from './preset-state.js?v=1.8.0';
 
 let connection;
 

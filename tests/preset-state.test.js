@@ -1,13 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { promptSnapshot, movePromptRows, withPromptOrder } from '../modules/preset-state.js';
-import { getEmbeddedScripts, normalizePresetScripts } from '../src/transfer/features/embedded-regex.js';
 
 const script = { id: 'same', scriptName: '自带', findRegex: 'test', disabled: true };
 const order = [...'abcde'].map(identifier => ({ identifier, enabled: identifier !== 'b', extra: identifier }));
 const ids = entries => entries.map(item => item.identifier).join('');
 
-test('保存聊天补全编辑时合并分组、收藏及两种正则，不带入连接设置', () => {
+test('保存聊天补全编辑时合并分组、收藏并原样保留已有扩展字段，不带入连接设置', () => {
     const stored = { prompts: [{ identifier: 'a' }], prompt_order: [{ character_id: 1, order }], extensions: {
         baibaiToolkit: { presetPromptGroups: { prompts: { a: { groupId: 'first' } } } },
         regex_scripts: [script], regexBindings: { bound: [{ id: 'same' }] }, custom: 42,
@@ -49,21 +48,4 @@ test('保存拖动后的顺序保留禁用状态、未知字段、未显示位�
     assert.equal(ids(preset.prompt_order[0].order), 'abcde');
     assert.deepEqual(next.extensions, preset.extensions);
     assert.throws(() => withPromptOrder(preset, 1, ['b', 'b']), /重复/);
-});
-
-test('预设自带正则与全局绑定独立，导入兼容旧字段，保留显式空列表', () => {
-    const preset = { prompts: [], prompt_order: [], regex_scripts: [script], extensions: { regexBindings: { bound: [{ id: 'same' }] } } };
-    normalizePresetScripts(preset);
-    assert.deepEqual(preset.extensions.regex_scripts, [script]);
-    assert.notEqual(preset.extensions.regex_scripts[0], script);
-    const live = { extensions: { regex_scripts: [] } };
-    const manager = { getPresetList: () => ({ settings: live }), getSelectedPresetName: () => 'A', getCompletionPresetByName: () => preset };
-    assert.deepEqual(getEmbeddedScripts(manager, 'A'), []);
-    assert.deepEqual(getEmbeddedScripts(manager, 'B'), [script]);
-    preset.extensions.regex_scripts = [];
-    normalizePresetScripts(preset);
-    assert.deepEqual(preset.extensions.regex_scripts, []);
-    const malformed = { regexScripts: [null, { id: 'x' }] };
-    normalizePresetScripts(malformed);
-    assert.equal(malformed.extensions, undefined);
 });

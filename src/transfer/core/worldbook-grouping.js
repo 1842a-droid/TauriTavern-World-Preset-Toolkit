@@ -1,14 +1,12 @@
 import { debounce, getJQuery, getParentWindow, getSillyTavernContext } from './utils.js';
 import { CommonStyles } from '../styles/common-styles.js';
 import { computeCharacterLinkedWorldbooks } from './worldbook-api.js';
-import { loadWorldbookGroupState, normalizeWorldbookGroupState } from './worldbook-group-state.js';
+import { loadWorldbookGroupState } from './worldbook-group-state.js';
 import { bindSelect2AutoClose } from '../features/select2-auto-close.js';
 import { installManualSelect2Search, uninstallManualSelect2Search } from './manual-select2-search.js';
 import { loadPresetListGroupState } from './preset-list-group-state.js';
 
-const openResultsObservers = new WeakMap();
-const pendingRegroups = new WeakMap();
-const unshallowRefreshState = new WeakMap();
+const openDropdowns = new WeakMap();
 const openDropdownShields = new WeakMap();
 const UI_STYLE_ID = 'pt-worldbook-grouping-ui-styles';
 const WORLD_EDITOR_DROPDOWN_WIDTH = '470px';
@@ -242,55 +240,56 @@ function getSelect2SearchValue(selectEl) {
   return String($input?.val() ?? '').trim();
 }
 
+function stopDropdownSession(selectEl) {
+  const session = openDropdowns.get(selectEl);
+  if (!session) return;
+  session.controller.abort();
+  session.resize?.disconnect();
+  session.observer?.disconnect();
+  openDropdowns.delete(selectEl);
+}
+
 async function regroupOpenSelect2Results(selectEl) {
   const $ = getJQuery();
+  const session = openDropdowns.get(selectEl);
+  if (!session || !$(selectEl).data('select2')?.isOpen()) return;
   const $results = getOpenSelect2ResultsRoot(selectEl);
   if (!$results?.length) return;
 
   const request = Symbol();
-  pendingRegroups.set(selectEl, request);
-
-  applyThemeVarsToElement($results[0]);
+  session.request = request;
+  const { signal } = session.controller;
 
   const isPreset = selectEl.matches(NATIVE_PRESET_SELECTOR) ||
     selectEl.closest('#preset-transfer-modal')?.dataset.ptAdapter === 'preset';
-  const boundSet = isPreset ? null : await computeCharacterLinkedWorldbooks();
-  if (pendingRegroups.get(selectEl) !== request || !$results[0].isConnected || !$(selectEl).data('select2')?.isOpen()) return;
+  // Select2 rebuilds the results on every keystroke. Take a single snapshot of
+  // the character bindings per open and replace it when lazy cards arrive.
+  if (!session.initialized) {
+    session.initialized = true;
+    applyThemeVarsToElement($results[0]);
+    if (!isPreset) session.linked = computeCharacterLinkedWorldbooks({ signal });
+  }
+  const boundSet = isPreset ? null : await session.linked;
+  if (signal.aborted || session.request !== request || !$results[0].isConnected || !$(selectEl).data('select2')?.isOpen()) return;
   const state = getOrCreateCollapseState(selectEl);
   const searchValue = getSelect2SearchValue(selectEl);
   const forceExpandAll = searchValue.length > 0;
 
-  // In `lazyLoadCharacters` mode, the character list is shallow and doesn't include `extensions.world`.
-  // Kick off an async refresh once per open dropdown to populate cache and regroup without blocking UI.
-  try {
-    const characters = isPreset ? [] : getSillyTavernContext()?.characters;
-    const hasShallow = Array.isArray(characters) && characters.some(c => c?.shallow);
-    if (hasShallow) {
-      const st = unshallowRefreshState.get(selectEl) ?? { inFlight: false, done: false };
-      if (!st.inFlight && !st.done) {
-        st.inFlight = true;
-        unshallowRefreshState.set(selectEl, st);
-
-        void computeCharacterLinkedWorldbooks({ unshallow: true })
-          .catch(() => null)
-          .then(() => {
-            st.inFlight = false;
-            st.done = true;
-            unshallowRefreshState.set(selectEl, st);
-
-            // Only regroup if the dropdown is still open for this select.
-            const $stillOpen = getOpenSelect2ResultsRoot(selectEl);
-            if ($stillOpen?.length) {
-              void regroupOpenSelect2Results(selectEl);
-            }
-          });
-      }
+  if (!isPreset && !session.checkedCards) {
+    session.checkedCards = true;
+    const ctx = getSillyTavernContext();
+    if (typeof ctx.unshallowCharacter === 'function' && Array.isArray(ctx.characters) && ctx.characters.some(c => c?.shallow)) {
+      void computeCharacterLinkedWorldbooks({ unshallow: true, signal }).then(linked => {
+        if (signal.aborted) return;
+        session.linked = linked;
+        if (boundSet.size !== linked.size || [...linked].some(name => !boundSet.has(name))) {
+          void regroupOpenSelect2Results(selectEl);
+        }
+      });
     }
-  } catch {
-    // ignore
   }
 
-  const observer = openResultsObservers.get(selectEl);
+  const observer = session.observer;
   if (observer) observer.disconnect();
 
   try {
@@ -328,7 +327,7 @@ async function regroupOpenSelect2Results(selectEl) {
     }
 
     const presetState = isPreset ? loadPresetListGroupState() : null;
-    const groupState = isPreset ? null : normalizeWorldbookGroupState(loadWorldbookGroupState());
+    const groupState = isPreset ? null : loadWorldbookGroupState();
     const isExpanded = (groupKey, title) => forceExpandAll ||
       (state.groupExpanded.get(groupKey) ?? (isPreset ? presetState.collapsed?.[title] === false : false));
 
@@ -567,7 +566,7 @@ async function regroupOpenSelect2Results(selectEl) {
       if (level === 'group') collapseState.groupExpanded.set(groupKey, nextExpanded);
     });
   } finally {
-    if (observer) observer.observe($results[0], { childList: true, subtree: true });
+    if (observer && !signal.aborted) observer.observe($results[0], { childList: true, subtree: true });
   }
 }
 
@@ -579,101 +578,43 @@ function installSelect2GroupingHandlers(selectEl) {
   if ($select.data('ptWorldbookGroupingBound')) return;
   $select.data('ptWorldbookGroupingBound', true);
 
-  let closeOnHideTimer = null;
-  const stopCloseOnHideMonitor = () => {
-    if (!closeOnHideTimer) return;
-    clearInterval(closeOnHideTimer);
-    closeOnHideTimer = null;
-  };
-
-  const getSelect2Container = () => {
-    const inst = $select.data('select2');
-    const $container = inst?.$container ? $(inst.$container) : null;
-    if ($container?.length) return $container;
-    const $next = $select.next('.select2');
-    return $next?.length ? $next : null;
-  };
-
-  const startCloseOnHideMonitor = () => {
-    if (closeOnHideTimer) return;
-    closeOnHideTimer = setInterval(() => {
-      try {
-        const $container = getSelect2Container();
-        if (!$container?.length) return;
-        if ($container.is(':visible')) return;
-        if (typeof $select.select2 === 'function') $select.select2('close');
-      } catch {
-        // ignore
-      }
-    }, 200);
-  };
-
-  $select.data('ptWorldbookGroupingCloseMonitorStop', stopCloseOnHideMonitor);
-
   const regroupDebounced = debounce(() => {
     void regroupOpenSelect2Results(selectEl);
   }, 0);
-
-  const ensureObserver = () => {
-    const existing = openResultsObservers.get(selectEl);
-    if (existing) return;
-    const $results = getOpenSelect2ResultsRoot(selectEl);
-    if (!$results?.length) return;
-    const observer = new MutationObserver(() => regroupDebounced());
-    observer.observe($results[0], { childList: true, subtree: true });
-    openResultsObservers.set(selectEl, observer);
-  };
-
-  const stopObserver = () => {
-    const observer = openResultsObservers.get(selectEl);
-    if (observer) observer.disconnect();
-    openResultsObservers.delete(selectEl);
-  };
 
   $select
     .off('select2:open.pt-wb-grouping')
     .on('select2:open.pt-wb-grouping', () => {
       applyWorldEditorDropdownMobileClamp(selectEl);
       installOpenDropdownInteractionShield(selectEl);
-      startCloseOnHideMonitor();
+      stopDropdownSession(selectEl);
+      const session = { controller: new AbortController() };
+      openDropdowns.set(selectEl, session);
+      const container = $select.data('select2')?.$container?.[0] ?? $select.next('.select2')[0];
+      if (container && typeof ResizeObserver === 'function') {
+        // A hidden drawer gives its Select2 container a zero-sized box. Watch
+        // that transition only while open instead of polling layout.
+        session.resize = new ResizeObserver(() => {
+          if (session.controller.signal.aborted || container.getClientRects().length) return;
+          if ($select.data('select2')?.isOpen()) $select.select2('close');
+          else stopDropdownSession(selectEl);
+        });
+        session.resize.observe(container);
+      }
+      const $results = getOpenSelect2ResultsRoot(selectEl);
+      if ($results?.length) {
+        session.observer = new MutationObserver(regroupDebounced);
+        session.observer.observe($results[0], { childList: true, subtree: true });
+      }
       regroupDebounced();
-      setTimeout(ensureObserver, 0);
-
-      // Listen for scroll events on parent containers to close Select2
-      // For world_popup (world book edit interface)
-      const $worldPopup = $select.closest('#world_popup');
-      if ($worldPopup.length) {
-        const scrollHandler = () => {
-          if (isSelect2Initialized($select) && $select.data('select2')?.isOpen?.()) {
-            $select.select2('close');
-          }
-        };
-        $worldPopup.off('scroll.pt-wb-grouping').on('scroll.pt-wb-grouping', scrollHandler);
-      }
-
-      // For WIMultiSelector (global world book selector)
-      const $wiMultiSelector = $select.closest('#WIMultiSelector');
-      if ($wiMultiSelector.length) {
-        const scrollHandler = () => {
-          if (isSelect2Initialized($select) && $select.data('select2')?.isOpen?.()) {
-            $select.select2('close');
-          }
-        };
-        $wiMultiSelector.off('scroll.pt-wb-grouping').on('scroll.pt-wb-grouping', scrollHandler);
-      }
     })
     .off('select2:close.pt-wb-grouping')
     .on('select2:close.pt-wb-grouping', () => {
-      stopCloseOnHideMonitor();
+      stopDropdownSession(selectEl);
       uninstallOpenDropdownInteractionShield(selectEl);
       const $results = getOpenSelect2ResultsRoot(selectEl);
       $results?.off?.('click.pt-wb-grouping');
-      stopObserver();
       clearWorldEditorDropdownMobileClamp(selectEl);
-
-      // Clean up scroll handlers
-      $select.closest('#world_popup').off('scroll.pt-wb-grouping');
-      $select.closest('#WIMultiSelector').off('scroll.pt-wb-grouping');
     });
 }
 
@@ -681,18 +622,22 @@ function uninstallSelect2GroupingHandlers(selectEl) {
   const $ = getJQuery();
   const $select = $(selectEl);
   uninstallManualSelect2Search($select);
-  const stopMonitor = $select.data('ptWorldbookGroupingCloseMonitorStop');
-  if (typeof stopMonitor === 'function') stopMonitor();
-  $select.removeData('ptWorldbookGroupingCloseMonitorStop');
+  stopDropdownSession(selectEl);
   $select.removeData('ptWorldbookGroupingBound');
   $select.off('.pt-wb-grouping');
   uninstallOpenDropdownInteractionShield(selectEl);
-  const observer = openResultsObservers.get(selectEl);
-  if (observer) observer.disconnect();
-  openResultsObservers.delete(selectEl);
 }
 
 let nativePresetGroupingBound = false;
+const nativeSelectors = new Set();
+
+function releaseDetachedSelectors() {
+  for (const select of nativeSelectors) {
+    if (select.isConnected) continue;
+    uninstallSelect2GroupingHandlers(select);
+    nativeSelectors.delete(select);
+  }
+}
 
 function ensureNativePresetSelector() {
   const $ = getJQuery();
@@ -711,11 +656,13 @@ function ensureNativePresetSelector() {
   $select.addClass('wpt-native-preset-select');
   $select.data('select2')?.dropdown?.$search?.off('click.wptDrawerSearch').on('click.wptDrawerSearch', event => event.stopPropagation());
   installSelect2GroupingHandlers($select[0]);
+  nativeSelectors.add($select[0]);
   bindSelect2AutoClose('left-nav-panel', { requiredClass: 'openDrawer' });
   return $select;
 }
 
 export function initNativePresetListGrouping() {
+  releaseDetachedSelectors();
   ensureNativePresetSelector()?.trigger('change.select2');
   if (nativePresetGroupingBound) return;
   nativePresetGroupingBound = true;
@@ -845,11 +792,10 @@ function watchWorldbookDialogs() {
 }
 
 let enabled = false;
-let retryTimer = null;
 
-async function tryInit() {
+function ensureWorldSelectors() {
   const $ = getJQuery();
-  if (!$?.fn) return false;
+  if (!$?.fn) return;
 
   try {
     const { $globalWorldSelect, $worldEditorSelect } = findWorldbookSelects();
@@ -858,38 +804,30 @@ async function tryInit() {
       if ($select.length && ensure($select)) {
         $select.attr('data-pt-worldbook-selector', '');
         installSelect2GroupingHandlers($select[0]);
+        nativeSelectors.add($select[0]);
       }
     }
 
     // 绑定滚动自动关闭逻辑
     bindSelect2AutoClose('world_popup');
     bindSelect2AutoClose('WIMultiSelector');
-
-    return !!($globalWorldSelect.data('ptWorldbookGroupingBound') && $worldEditorSelect.data('ptWorldbookGroupingBound'));
-  } catch {
-    return false;
+  } catch (error) {
+    console.warn('世界书选择框初始化失败', error);
   }
 }
 
 export function initWorldbookGroupingUi() {
-  if (enabled) { void tryInit(); return; }
+  releaseDetachedSelectors();
+  ensureWorldSelectors();
+  if (enabled) return;
   enabled = true;
   watchWorldbookDialogs();
   document.addEventListener('pointerdown', ensureWorldSelectorOnInteraction, true);
   document.addEventListener('focusin', ensureWorldSelectorOnInteraction, true);
-
-  const attempt = async () => {
-    if (!enabled) return;
-    const ok = await tryInit();
-    if (ok) return;
-    retryTimer = setTimeout(attempt, 1000);
-  };
-
-  void attempt();
 }
 
 function ensureWorldSelectorOnInteraction(event) {
-  if (event.target.closest?.('#world_editor_select, #world_info, #world_editor_select + .select2, #world_info + .select2')) void tryInit();
+  if (event.target.closest?.('#world_editor_select, #world_info, #world_editor_select + .select2, #world_info + .select2')) ensureWorldSelectors();
 }
 
 export function destroyWorldbookGroupingUi() {
@@ -900,16 +838,14 @@ export function destroyWorldbookGroupingUi() {
   worldbookDialogs.clear();
   document.removeEventListener('pointerdown', ensureWorldSelectorOnInteraction, true);
   document.removeEventListener('focusin', ensureWorldSelectorOnInteraction, true);
-  if (retryTimer) {
-    clearTimeout(retryTimer);
-    retryTimer = null;
-  }
+  releaseDetachedSelectors();
 
   removeWorldbookGroupingUiStyles();
 
   const { $globalWorldSelect, $worldEditorSelect } = findWorldbookSelects();
   $globalWorldSelect.add($worldEditorSelect).removeAttr('data-pt-worldbook-selector');
   if ($globalWorldSelect?.length) {
+    nativeSelectors.delete($globalWorldSelect[0]);
     uninstallSelect2GroupingHandlers($globalWorldSelect[0]);
     const injected = !!$globalWorldSelect.data('ptWorldbookGroupingSelect2Injected');
     if (injected && isSelect2Initialized($globalWorldSelect) && typeof $globalWorldSelect.select2 === 'function') {
@@ -922,6 +858,7 @@ export function destroyWorldbookGroupingUi() {
     $globalWorldSelect.removeData('ptWorldbookGroupingSelect2Injected');
   }
   if ($worldEditorSelect?.length) {
+    nativeSelectors.delete($worldEditorSelect[0]);
     uninstallSelect2GroupingHandlers($worldEditorSelect[0]);
     const injected = !!$worldEditorSelect.data('ptWorldbookGroupingSelect2Injected');
     if (injected && isSelect2Initialized($worldEditorSelect) && typeof $worldEditorSelect.select2 === 'function') {

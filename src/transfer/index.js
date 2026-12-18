@@ -23,15 +23,13 @@ import * as PresetManager from './preset/preset-manager.js';
 
 // 功能模块
 import * as AIAssistant from './features/ai-assistant.js';
-import * as EntryBeautify from './features/entry-beautify.js';
 import * as DragDropCore from './features/drag-drop-core.js';
 import * as EntryStates from './features/entry-states.js';
-import * as GlobalListener from './features/global-listener.js';
 import * as ImportExport from './features/import-export.js';
 import * as PresetStitchAutomation from './features/preset-stitch-automation.js';
-import * as RegexBinding from './features/regex-binding.js';
 import * as SnapshotUtils from './features/snapshot-utils.js';
 import { initExportSanitizer } from './features/export-sanitizer.js';
+import { initThemeGrouping } from './features/theme-grouping.js';
 import { applyTransferToolFeatureToggles } from './features/feature-toggles.js';
 
 // UI 模块
@@ -39,12 +37,10 @@ import * as BatchEditor from './ui/batch-editor.js';
 import * as CompareModal from './ui/compare-modal.js';
 import * as DragDropUI from './ui/drag-drop-ui.js';
 import * as EditModal from './ui/edit-modal.js';
-import * as EntryBeautifyModal from './ui/entry-beautify-modal.js';
 import * as MainUI from './ui/main-ui.js';
 import * as NativeEntryMoreBtn from './ui/native-entry-more-btn.js';
 import * as NativePanel from './ui/native-panel.js';
 import * as QuickPreview from './ui/quick-preview.js';
-import * as RegexUI from './ui/regex-ui.js';
 import * as StylesApplication from './ui/styles-application.js';
 import { initTransferToolsSettingsPanel } from './ui/transfer-tools-settings.js';
 
@@ -77,7 +73,6 @@ import { mountGlobalStyles } from './core/extensions-menu.js';
 import { mountGroupTransfer } from '../../modules/group-transfer-ui.js';
 import { initNativePresetListGrouping, initWorldbookGroupingUi } from './core/worldbook-grouping.js';
 import { initWorldbookEntryGroupingUi } from './ui/worldbook-entry-grouping-ui.js';
-import { normalizePresetScripts } from './features/embedded-regex.js';
 export { queueApplyGrouping as refreshWorldOrder } from './ui/worldbook-entry-grouping-ui.js';
 export { mountThemeLibrary } from './ui/theme-library.js';
 import { exposeModuleMembersToWindow, registerPresetTransferNamespace } from './core/window-expose.js';
@@ -94,17 +89,12 @@ registerPresetTransferNamespace({
   NewVersionFields,
   EntryStates,
   DragDropCore,
-  RegexBinding,
   ImportExport,
   PresetStitchAutomation,
   SnapshotUtils,
-  GlobalListener,
   AIAssistant,
-  EntryBeautify,
-  EntryBeautifyModal,
   NativeEntryMoreBtn,
   MainUI,
-  RegexUI,
   NativePanel,
   CompareModal,
   EditModal,
@@ -139,14 +129,11 @@ exposeModuleMembersToWindow([
   NewVersionFields,
   EntryStates,
   DragDropCore,
-  RegexBinding,
   ImportExport,
   PresetStitchAutomation,
   SnapshotUtils,
-  GlobalListener,
   AIAssistant,
   MainUI,
-  RegexUI,
   NativePanel,
   CompareModal,
   EditModal,
@@ -172,28 +159,15 @@ exposeModuleMembersToWindow([
 ]);
 
 let initialized = false;
-let watchingScripts = false;
 
 export function initializeGroupedSelectors() {
-  const ctx = Utils.getSillyTavernContext();
-  if (!watchingScripts && ctx.eventSource && ctx.eventTypes) {
-    watchingScripts = true;
-    const events = ctx.eventTypes;
-    if (events.OAI_PRESET_IMPORT_READY) ctx.eventSource.on(events.OAI_PRESET_IMPORT_READY, ({ data }) => normalizePresetScripts(data));
-    if (events.OAI_PRESET_CHANGED_BEFORE) ctx.eventSource.on(events.OAI_PRESET_CHANGED_BEFORE, ({ preset }) => normalizePresetScripts(preset));
-    if (events.OAI_PRESET_CHANGED_AFTER) ctx.eventSource.on(events.OAI_PRESET_CHANGED_AFTER, () => {
-      const name = ctx.getPresetManager?.('openai')?.getSelectedPresetName();
-      if (name && document.getElementById('st-native-regex-panel')) NativePanel.updateNativeRegexPanel(name);
-    });
-  }
   initNativePresetListGrouping();
   const settings = SettingsManager.loadTransferSettings();
   if (settings.worldbookGroupingEnabled) initWorldbookGroupingUi();
   initWorldbookEntryGroupingUi(settings.worldbookEntryGroupingEnabled);
-  // Extensions can be loaded after APP_READY, without opening the Transfer tab.
-  if (RegexBinding.getRegexBindingEnabled() && document.getElementById('openai_api-presets') &&
-      ctx.getPresetManager?.('openai')) {
-    NativePanel.ensureNativeRegexPanelInjected();
+  if (initialized) {
+    if (settings.themeGroupingEnabled) initThemeGrouping();
+    NativePanel.syncNativePanelsWithFeatureFlags(settings);
   }
 }
 
@@ -206,7 +180,7 @@ export function initializeTransfer(host) {
     applyTransferToolFeatureToggles();
     PresetStitchAutomation.initPresetStitchAutomation();
   }
-  initTransferToolsSettingsPanel(host);
+  if (host) initTransferToolsSettingsPanel(host);
 }
 
 export async function openTransfer(adapterKey = 'preset') {

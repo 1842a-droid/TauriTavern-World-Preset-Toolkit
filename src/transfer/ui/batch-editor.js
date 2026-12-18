@@ -10,12 +10,12 @@ const BatchEditor = {
   // 批量查找替换（不区分大小写）
   findReplace(entries, findText, replaceText) {
     if (!findText) return entries;
-    const regex = new RegExp(escapeRegExp(findText), 'gi');
+    const pattern = new RegExp(escapeRegExp(findText), 'gi');
     return entries.map(entry => {
       const content = String(entry.content ?? '');
       return {
         ...entry,
-        content: content.replace(regex, replaceText ?? ''),
+        content: content.replace(pattern, () => replaceText ?? ''),
       };
     });
   },

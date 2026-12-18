@@ -44,9 +44,6 @@ function setCurrentPreset(side) {
     return;
   }
 
-  // 记录之前的预设名称（用于正则切换）
-  const previousPresetName = $select.val();
-
   // 设置选中的预设
   $select.val(currentPresetName).trigger('change');
 
@@ -95,7 +92,6 @@ function getOrderedPromptEntries(presetData, displayMode = 'default') {
 
   const dummyCharacterId = 100001;
   const characterPromptOrder = presetData.prompt_order?.find(order => order.character_id === dummyCharacterId);
-  const orderMap = new Map(characterPromptOrder?.order.map(o => [o.identifier, o.enabled]));
 
   // 特殊处理：显示未插入提示词模式
   if (displayMode === 'show_uninserted') {

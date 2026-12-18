@@ -68,7 +68,7 @@ async function waitForWorldInfoNames(mod, { timeoutMs = 800, intervalMs = 50 } =
  */
 async function computeCharacterLinkedWorldbooks(options = {}) {
   const bound = new Set();
-  const { unshallow = false } = options ?? {};
+  const { unshallow = false, signal } = options ?? {};
   const unshallowConcurrency = Math.max(1, Number(options?.unshallowConcurrency ?? 3));
   const unshallowYieldEvery = Math.max(1, Number(options?.unshallowYieldEvery ?? 6));
 
@@ -119,8 +119,8 @@ async function computeCharacterLinkedWorldbooks(options = {}) {
 
     if (unshallow && toUnshallow.length && typeof ctx?.unshallowCharacter === 'function') {
       let processed = 0;
-      while (toUnshallow.length) {
-        const batch = toUnshallow.splice(0, unshallowConcurrency);
+      while (processed < toUnshallow.length && !signal?.aborted) {
+        const batch = toUnshallow.slice(processed, processed + unshallowConcurrency);
         await Promise.allSettled(batch.map((id) => ctx.unshallowCharacter(id)));
         processed += batch.length;
 
@@ -130,6 +130,7 @@ async function computeCharacterLinkedWorldbooks(options = {}) {
         }
       }
 
+      if (signal?.aborted) return bound;
       for (const character of characters) {
         const avatar = normalizeString(character?.avatar);
         const world = normalizeString(character?.data?.extensions?.world ?? character?.extensions?.world);
@@ -171,7 +172,7 @@ async function computeCharacterLinkedWorldbooks(options = {}) {
   }
 
   try {
-    if (cacheDirty) saveCharacterWorldCache(cache);
+    if (cacheDirty && !signal?.aborted) saveCharacterWorldCache(cache);
   } catch {
     // ignore
   }

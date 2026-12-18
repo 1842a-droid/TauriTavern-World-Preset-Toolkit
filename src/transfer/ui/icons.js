@@ -52,20 +52,6 @@ function favoriteStarIcon() {
   `;
 }
 
-function regexGroupIcon() {
-  // "Group" icon - bracket + list lines
-  return `
-    <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="pt-icon pt-icon-regex-group">
-      <path d="M4 8v8"></path>
-      <path d="M4 8h3"></path>
-      <path d="M4 16h3"></path>
-      <line x1="10" y1="8" x2="20" y2="8"></line>
-      <line x1="10" y1="12" x2="20" y2="12"></line>
-      <line x1="10" y1="16" x2="20" y2="16"></line>
-    </svg>
-  `;
-}
-
 function moreHorizontalIcon(size = 18) {
   return `
     <svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" focusable="false" class="pt-icon pt-icon-more-horizontal">
@@ -85,4 +71,4 @@ function closeIcon(size = 18) {
   `;
 }
 
-export { closeIcon, createNewIcon, favoriteStarIcon, gearIcon, getCurrentPresetIcon, moreHorizontalIcon, previewPresetIcon, regexGroupIcon };
+export { closeIcon, createNewIcon, favoriteStarIcon, gearIcon, getCurrentPresetIcon, moreHorizontalIcon, previewPresetIcon };

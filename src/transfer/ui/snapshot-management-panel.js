@@ -572,7 +572,8 @@ function scheduleSnapshotRefresh() {
 
   refreshTimer = setTimeout(() => {
     refreshTimer = null;
-    void refreshSnapshotList();
+    const panel = document.getElementById('pt-transfer-tools-panel-snapshots');
+    if (panel?.getClientRects().length) void refreshSnapshotList();
   }, SNAPSHOT_REFRESH_DELAY_MS);
 }
 
@@ -978,51 +979,6 @@ function bindSnapshotRefreshSources() {
       /* ignore */
     }
   });
-}
-
-function ensureSnapshotToolbarButtonsV2() {
-  const $ = getJQuery();
-  const $toolbar = $('.pt-snapshot-toolbar');
-  if (!$toolbar.length) return;
-
-  const $transferButton = $('#pt-snapshot-transfer');
-  if ($transferButton.length) {
-    $exportButton.html('<i class="fa fa-download"></i> 导出快照');
-  }
-
-  if (!$('#pt-snapshot-import').length) {
-    const $importButton = $('<button id="pt-snapshot-import" class="menu_button" type="button"></button>');
-    $importButton.html('<i class="fa fa-upload"></i> 导入快照');
-
-    if ($exportButton.length) {
-      $importButton.insertAfter($exportButton);
-    } else {
-      $toolbar.prepend($importButton);
-    }
-  }
-}
-
-function createSnapshotManagementPanelV2() {
-  return `
-    <div class="pt-snapshot-panel">
-      <div class="pt-snapshot-toolbar">
-        <button id="pt-snapshot-export" class="menu_button">
-          <i class="fa fa-download"></i> 导出快照
-        </button>
-        <button id="pt-snapshot-import" class="menu_button" type="button">
-          <i class="fa fa-upload"></i> 导入快照
-        </button>
-        <button id="pt-snapshot-save-current" class="menu_button">
-          <i class="fa fa-save"></i> 保存预设快照
-        </button>
-      </div>
-      <div id="pt-snapshot-list" class="pt-snapshot-list">
-        <div class="pt-snapshot-loading">
-          <i class="fa fa-spinner fa-spin"></i> 加载中...
-        </div>
-      </div>
-    </div>
-  `;
 }
 
 function ensureSnapshotToolbarButtons() {

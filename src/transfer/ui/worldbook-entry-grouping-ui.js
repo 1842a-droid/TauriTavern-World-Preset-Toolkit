@@ -21,7 +21,8 @@ const tempMarks = { start: null, end: null };
 
 let enabled = false;
 let groupingEnabled = true;
-let retryTimer = null;
+let observedList = null;
+let observedSelector = null;
 let listObserver = null;
 let applyGroupingTimer = null;
 let applyGroupingQueued = false;
@@ -29,19 +30,14 @@ let isApplyingGrouping = false;
 let applyAgain = false;
 let lastAppliedSignature = null;
 let lastAppliedListNode = null;
-let lastFirstEntry = null;
+let lastAppliedRows = null;
 
 const groupExpandStates = new Map();
 
 function getCurrentWorldbookName() {
-  const $ = getJQuery();
-  const $select = $('#world_editor_select');
-  if (!$select.length) return null;
-  const value = String($select.val() ?? '').trim();
-  if (!value) return null;
-  const $opt = $select.find('option:selected');
-  const text = String($opt?.text?.() ?? '').trim();
-  return text || null;
+  const select = document.getElementById('world_editor_select');
+  if (!select?.value.trim()) return null;
+  return select.selectedOptions[0]?.textContent.trim() || null;
 }
 
 function findListContainer() {
@@ -58,12 +54,11 @@ function findPanelContainer() {
 }
 
 function applyThemeVarsToContainer($container) {
-  if (!$container?.length) return;
-  const vars = CommonStyles.getVars();
+  if (!$container?.length || $container.hasClass('pt-entry-grouping-root')) return;
   $container.addClass('pt-entry-grouping-root');
   const el = $container[0];
   // Use dynamic references to SillyTavern theme variables so injected grouping
-  // follows beautify/theme changes immediately without requiring a re-render.
+  // follows theme changes immediately without requiring a re-render.
   // We intentionally omit per-variable fallbacks here: if a SmartTheme var is missing,
   // the CSS that consumes --pt-* already provides its own fallback values.
   el.style.setProperty('--pt-section-bg', 'var(--SmartThemeBlurTintColor)');
@@ -89,21 +84,15 @@ function getUidFromWorldEntryEl(el) {
   return '';
 }
 
-function getOrderedUidsFromList() {
-  const $ = getJQuery();
-  const listContainer = findListContainer();
-  if (!listContainer.length) return [];
-  const uids = [];
-  const seen = new Set();
-
-  listContainer.find('.world_entry').each(function () {
-    const uid = getUidFromWorldEntryEl(this);
-    if (!uid || seen.has(uid)) return;
-    seen.add(uid);
-    uids.push(uid);
-  });
-
-  return uids;
+function getEntryRows(list) {
+  const rows = new Map();
+  // TT renders rows directly under the list. Never walk their editor controls.
+  for (const row of list?.children ?? []) {
+    if (!row.classList.contains('world_entry')) continue;
+    const uid = getUidFromWorldEntryEl(row);
+    if (uid && !rows.has(uid)) rows.set(uid, row);
+  }
+  return rows;
 }
 
 function computeSignature(worldbookName, orderedUids, groupings) {
@@ -127,17 +116,10 @@ function computeSignature(worldbookName, orderedUids, groupings) {
 
 function cleanupGroupingUi($list) {
   if (!$list?.length) return;
-  $list.find('.pt-wi-entry-group-header').remove();
-  $list.find('.world_entry').each(function () {
+  $list.children('.pt-wi-entry-group-header').remove();
+  $list.children('.world_entry[data-pt-wi-group]').each(function () {
     this.style.removeProperty('display');
     this.removeAttribute('data-pt-wi-group');
-  });
-}
-
-function applyGroupVisibility($list, groupId, isExpanded) {
-  if (!$list?.length) return;
-  $list.find('.world_entry[data-pt-wi-group]').each(function () {
-    if (this.dataset.ptWiGroup === groupId) this.style.display = isExpanded ? '' : 'none';
   });
 }
 
@@ -181,7 +163,7 @@ function getLiveEditorDocument(worldbookName, row, cache) {
 function buildGroupedUidsSetFromDom($list) {
   const grouped = new Set();
   if (!$list?.length) return grouped;
-  $list.find('.world_entry[data-pt-wi-group]').each(function () {
+  $list.children('.world_entry[data-pt-wi-group]').each(function () {
     const uid = getUidFromWorldEntryEl(this);
     if (uid) grouped.add(uid);
   });
@@ -190,6 +172,8 @@ function buildGroupedUidsSetFromDom($list) {
 
 function queueApplyGrouping() {
   if (!enabled) return;
+  clearTimeout(applyGroupingTimer);
+  applyGroupingTimer = null;
   if (applyGroupingQueued) return;
   applyGroupingQueued = true;
 
@@ -208,15 +192,19 @@ async function applyGroupingToList() {
 
   const $ = getJQuery();
   const $list = findListContainer();
-  if (!$list.length || $list.find('.ui-sortable-placeholder, .wpt-drag-source').length) return;
+  if (!$list.length || $list.children('.ui-sortable-placeholder, .wpt-drag-source').length) return;
 
   const worldbookName = getCurrentWorldbookName();
   if (!worldbookName) {
     cleanupGroupingUi($list);
+    listObserver?.takeRecords();
+    lastAppliedRows = null;
+    lastAppliedSignature = null;
     return;
   }
 
-  const orderedUids = getOrderedUidsFromList();
+  let uidToEl = getEntryRows($list[0]);
+  const orderedUids = [...uidToEl.keys()];
   isApplyingGrouping = true;
   try {
     if (groupingEnabled) applyThemeVarsToContainer($list);
@@ -224,15 +212,12 @@ async function applyGroupingToList() {
     const searching = document.getElementById('world_info_search')?.value.trim();
     const useGroups = groupingEnabled;
     const groupings = useGroups ? await getAllWorldbookEntryGroupings(worldbookName, searching ? [] : orderedUids) : [];
-    if (!enabled || useGroups !== groupingEnabled || worldbookName !== getCurrentWorldbookName() || orderedUids.join(',') !== getOrderedUidsFromList().join(',')) {
+    if (useGroups) uidToEl = getEntryRows($list[0]);
+    if (!enabled || useGroups !== groupingEnabled || !$list[0].isConnected ||
+        worldbookName !== getCurrentWorldbookName() || orderedUids.join(',') !== [...uidToEl.keys()].join(',')) {
       queueApplyGrouping();
       return;
     }
-    const uidToEl = new Map();
-    $list.find('.world_entry').each(function () {
-      const uid = getUidFromWorldEntryEl(this);
-      if (uid && !uidToEl.has(uid)) uidToEl.set(uid, this);
-    });
     const settings = sortSettings();
     const $pager = $('#world_info_pagination');
     const sorted = worldPageOrder($pager, worldbookName, groupings, settings, uidToEl);
@@ -242,9 +227,9 @@ async function applyGroupingToList() {
     }
     const signature = JSON.stringify([useGroups, settings, computeSignature(worldbookName, sorted, groupings)]);
     const visibleGroups = groupWorldEntryRows(sorted, groupings);
-    const headers = $list.find('.pt-wi-entry-group-header');
-    if (signature === lastAppliedSignature && lastAppliedListNode === $list[0] && lastFirstEntry === uidToEl.get(sorted[0]) &&
-        headers.length === visibleGroups.length && sorted.every((uid, i) => uid === orderedUids[i])) {
+    const headers = $list.children('.pt-wi-entry-group-header');
+    if (signature === lastAppliedSignature && lastAppliedListNode === $list[0] &&
+        headers.length === visibleGroups.length && sorted.every((uid, i) => uid === orderedUids[i] && lastAppliedRows.get(uid) === uidToEl.get(uid))) {
       const groupsById = new Map(groupings.map(group => [String(group.id), group]));
       headers.each(function () {
         const group = groupsById.get(this.dataset.ptWiGroup);
@@ -303,8 +288,7 @@ async function applyGroupingToList() {
             const active = await toggleWorldbookEntryGroup(worldbookName, groupId,
               cache => getLiveEditorDocument(worldbookName, firstEl, cache));
             if ($header[0].isConnected && getCurrentWorldbookName() === worldbookName) {
-              const members = new Set(grouping.memberUids);
-              for (const [uid, row] of uidToEl) if (members.has(uid)) updateEntrySwitch(row, active);
+              for (const uid of orderedMembers) updateEntrySwitch(uidToEl.get(uid), active);
               syncGroupSwitch(groupToggle, { ...grouping, enabledCount: active ? memberCount : 0 });
             }
             queueApplyGrouping();
@@ -346,7 +330,10 @@ async function applyGroupingToList() {
         }
       });
 
-      applyGroupVisibility($list, groupId, shouldExpand);
+      const applyGroupVisibility = expanded => {
+        for (const uid of orderedMembers) uidToEl.get(uid).style.display = expanded ? '' : 'none';
+      };
+      applyGroupVisibility(shouldExpand);
 
       $header.on('click', (e) => {
         if ($(e.target).closest('button, input, select, label, .menu_button, .pt-entry-group-edit-btn, .pt-entry-group-clear-btn, .pt-entry-group-toggle-all-btn').length) {
@@ -354,7 +341,7 @@ async function applyGroupingToList() {
         }
         const nextExpanded = !$header.hasClass('is-expanded');
         $header.toggleClass('is-expanded', nextExpanded);
-        applyGroupVisibility($list, groupId, nextExpanded);
+        applyGroupVisibility(nextExpanded);
         groupExpandStates.set(stateKey, nextExpanded);
       });
 
@@ -388,8 +375,10 @@ async function applyGroupingToList() {
 
     lastAppliedSignature = signature;
     lastAppliedListNode = $list[0];
-    lastFirstEntry = uidToEl.get(sorted[0]);
-    if (useGroups) bindRangeSelectionEvents();
+    lastAppliedRows = uidToEl;
+    // Our synchronous header insertions and row moves are already accounted
+    // for. Reprocessing them would reload and sort the book a second time.
+    listObserver?.takeRecords();
   } catch (error) {
     console.warn('读取世界书分组失败', error);
   } finally {
@@ -401,54 +390,23 @@ async function applyGroupingToList() {
   }
 }
 
-function bindRangeSelectionEvents() {
+function bindRangeSelectionEvents($list) {
   const $ = getJQuery();
-  const $list = findListContainer();
-  if (!$list.length) return;
-
-  $list.find('.world_entry').off('click.pt-wi-entry-grouping');
-
-  const items = $list.find('.world_entry');
-  let clickCount = 0;
+  let lastRow = null;
   let clickTimer = null;
-  let lastClickedIndex = -1;
 
-  const resetClickState = () => {
-    clickCount = 0;
-    lastClickedIndex = -1;
-  };
-
-  items.each(function (index) {
-    const $item = $(this);
-    $item.on('click.pt-wi-entry-grouping', function (e) {
-      const $target = $(e.target);
-
-      if (
-        $target.is('input,textarea,select,button,a')
-        || $target.closest('input,textarea,select,button,a').length
-        || $target.closest('.drag-handle,.killSwitch,.inline-drawer-toggle,.inline-drawer-icon,.menu_button,.delete_world_info_entry,.duplicate_world_info_entry').length
-      ) {
-        return;
-      }
-
-      if (clickTimer) clearTimeout(clickTimer);
-
-      if (lastClickedIndex === index) {
-        clickCount++;
-        if (clickCount >= 2) {
-          resetClickState();
-          e.preventDefault();
-          e.stopPropagation();
-          showGroupingMenu($item, e.clientX);
-          return;
-        }
-      } else {
-        clickCount = 1;
-        lastClickedIndex = index;
-      }
-
-      clickTimer = setTimeout(resetClickState, 1000);
-    });
+  $list.on('click.pt-wi-entry-grouping', '.world_entry', function (e) {
+    if (!groupingEnabled || e.target.closest?.('input,textarea,select,button,a,.drag-handle,.killSwitch,.inline-drawer-toggle,.inline-drawer-icon,.menu_button,.delete_world_info_entry,.duplicate_world_info_entry')) return;
+    clearTimeout(clickTimer);
+    if (lastRow === this) {
+      lastRow = null;
+      e.preventDefault();
+      e.stopPropagation();
+      showGroupingMenu($(this), e.clientX);
+      return;
+    }
+    lastRow = this;
+    clickTimer = setTimeout(() => { lastRow = null; }, 1000);
   });
 }
 
@@ -555,7 +513,7 @@ function showGroupingMenu($item, x) {
     const otherMark = isStart ? tempMarks.end : tempMarks.start;
     if (otherMark !== null) {
       showInputDialog('请输入分组名称', '分组', async (groupName) => {
-        const orderedUids = getOrderedUidsFromList();
+        const orderedUids = [...getEntryRows(findListContainer()[0]).keys()];
         const startIndex = orderedUids.indexOf(tempMarks.start);
         const endIndex = orderedUids.indexOf(tempMarks.end);
         if (startIndex === -1 || endIndex === -1) {
@@ -703,8 +661,9 @@ async function openEntryMoveDialog(worldbookName, uid) {
 function interceptEntryMove(event) {
   if (!groupingEnabled) return;
   const button = event.target.closest?.('.move_entry_button');
-  const row = button?.closest('.world_entry');
-  const name = button?.dataset.currentWorld || getCurrentWorldbookName();
+  if (!button) return;
+  const row = button.closest('.world_entry');
+  const name = button.dataset.currentWorld || getCurrentWorldbookName();
   if (!row || !name) return;
   const uid = getUidFromWorldEntryEl(row);
   if (!uid) return;
@@ -717,111 +676,84 @@ function onWorldbookUpdated(name) {
   if (name === getCurrentWorldbookName()) queueApplyGrouping();
 }
 
-function setupListObserver() {
-  const $ = getJQuery();
-  watchWorldPages($, getCurrentWorldbookName, () => enabled && groupingEnabled);
-  const $list = findListContainer();
-  if (!$list.length) return;
-  $list[0].addEventListener('click', interceptEntryMove, true);
-
-  if (listObserver) {
-    try { listObserver.disconnect(); } catch { /* ignore */ }
-    listObserver = null;
+function detachListObserver() {
+  clearTimeout(applyGroupingTimer);
+  applyGroupingTimer = null;
+  listObserver?.disconnect();
+  listObserver = null;
+  observedSelector?.off('.pt-wi-entry-grouping');
+  observedSelector = null;
+  if (observedList) {
+    observedList[0].removeEventListener('click', interceptEntryMove, true);
+    observedList.off('.pt-wi-entry-grouping');
+    cleanupGroupingUi(observedList);
+    observedList.removeClass('pt-entry-grouping-root');
+    observedList = null;
   }
+  lastAppliedSignature = null;
+  lastAppliedListNode = null;
+  lastAppliedRows = null;
+  resetTempMarks();
+}
 
-  const observer = new MutationObserver(() => {
+function setupListObserver($list, $selector) {
+  observedList = $list;
+  observedSelector = $selector;
+  $list[0].addEventListener('click', interceptEntryMove, true);
+  const schedule = (delay) => {
     if (!enabled) return;
-    if (applyGroupingTimer) clearTimeout(applyGroupingTimer);
-    applyGroupingTimer = setTimeout(() => queueApplyGrouping(), 50);
-  });
+    clearTimeout(applyGroupingTimer);
+    applyGroupingTimer = setTimeout(queueApplyGrouping, delay);
+  };
 
   // TT appends the page as direct children. Typing, syntax highlighting and
   // select menus inside a row must not reload and sort the whole book.
-  observer.observe($list[0], { childList: true });
-  listObserver = observer;
+  listObserver = new MutationObserver(() => schedule(50));
+  listObserver.observe($list[0], { childList: true });
 
   $list
-    .off('.pt-wi-entry-grouping')
     .on('click.pt-wi-entry-grouping', '[name="entryKillSwitch"]', queueApplyGrouping)
-    .on('sortstop.pt-wi-entry-grouping', () => {
-      setTimeout(() => queueApplyGrouping(), 0);
-    });
-
-  $('#world_editor_select')
-    .off('change.pt-wi-entry-grouping')
-    .on('change.pt-wi-entry-grouping', () => {
-      setTimeout(() => queueApplyGrouping(), 0);
-    });
-}
-
-async function tryInit() {
-  const $ = getJQuery();
-  if (!$?.fn) return false;
-
-  const $list = findListContainer();
-  if (!$list.length) return false;
-
-  setupListObserver();
-  setTimeout(() => queueApplyGrouping(), 0);
-  return true;
+    .on('sortstop.pt-wi-entry-grouping', () => schedule(0));
+  bindRangeSelectionEvents($list);
+  $selector.on('change.pt-wi-entry-grouping', () => schedule(0));
+  schedule(0);
 }
 
 export function initWorldbookEntryGroupingUi(useGroups = true) {
+  const changed = groupingEnabled !== useGroups;
   groupingEnabled = useGroups;
-  if (enabled) {
-    if (!useGroups) {
+  if (!enabled) {
+    enabled = true;
+    const ctx = getSillyTavernContext();
+    if (ctx.eventTypes?.WORLDINFO_UPDATED) ctx.eventSource.on(ctx.eventTypes.WORLDINFO_UPDATED, onWorldbookUpdated);
+  }
+  const $ = getJQuery();
+  if (!$?.fn) return;
+  watchWorldPages($, getCurrentWorldbookName, () => enabled && groupingEnabled);
+  const $list = findListContainer();
+  const $selector = $('#world_editor_select');
+  // The host initializer also runs when TT replaces either element.
+  if (observedList?.[0] !== $list[0] || observedSelector?.[0] !== $selector[0]) {
+    detachListObserver();
+    if ($list.length) setupListObserver($list, $selector);
+  } else if (changed) {
+    if (!groupingEnabled) {
       resetTempMarks();
-      findListContainer().removeClass('pt-entry-grouping-root').find('.world_entry').off('click.pt-wi-entry-grouping');
-      getJQuery()('.pt-world-range-menu, .pt-world-range-dialog').remove();
+      $list.removeClass('pt-entry-grouping-root');
+      $('.pt-world-range-menu, .pt-world-range-dialog').remove();
     }
     queueApplyGrouping();
-    return;
   }
-  enabled = true;
-  const ctx = getSillyTavernContext();
-  if (ctx.eventTypes?.WORLDINFO_UPDATED) ctx.eventSource.on(ctx.eventTypes.WORLDINFO_UPDATED, onWorldbookUpdated);
-
-  const attempt = async () => {
-    if (!enabled) return;
-    const ok = await tryInit();
-    if (ok) return;
-    retryTimer = setTimeout(attempt, 1000);
-  };
-
-  void attempt();
 }
 
 export function destroyWorldbookEntryGroupingUi() {
   enabled = false;
-
-  if (retryTimer) {
-    clearTimeout(retryTimer);
-    retryTimer = null;
-  }
-
-  if (applyGroupingTimer) {
-    clearTimeout(applyGroupingTimer);
-    applyGroupingTimer = null;
-  }
-
-  if (listObserver) {
-    try { listObserver.disconnect(); } catch { /* ignore */ }
-    listObserver = null;
-  }
+  detachListObserver();
 
   try {
     const ctx = getSillyTavernContext();
     if (ctx.eventTypes?.WORLDINFO_UPDATED) ctx.eventSource.removeListener(ctx.eventTypes.WORLDINFO_UPDATED, onWorldbookUpdated);
     const $ = getJQuery();
-    $('#world_editor_select').off('change.pt-wi-entry-grouping');
-    const $list = findListContainer();
-    if ($list?.length) {
-      $list[0].removeEventListener('click', interceptEntryMove, true);
-      $list.off('.pt-wi-entry-grouping');
-      $list.find('.world_entry').off('click.pt-wi-entry-grouping');
-      cleanupGroupingUi($list);
-      $list.removeClass('pt-entry-grouping-root');
-    }
     $('.entry-grouping-menu').remove();
     $('.entry-grouping-input-dialog').remove();
   } catch {
@@ -830,10 +762,6 @@ export function destroyWorldbookEntryGroupingUi() {
 
   applyGroupingQueued = false;
   isApplyingGrouping = false;
-  lastAppliedSignature = null;
-  lastAppliedListNode = null;
-  lastFirstEntry = null;
-  resetTempMarks();
 }
 
 export {

@@ -102,6 +102,7 @@ function ensurePresetManagerSavePresetWrapped(presetManager) {
 
   presetManager.savePreset = async function (...args) {
     const result = await original.apply(this, args);
+    if (state.active && presetManager === state.manager) schedulePresetListCheck();
     try {
       const [presetName, presetData] = args;
       await syncStitchPatchSnapshot(presetName, presetData);
@@ -353,9 +354,10 @@ async function maybeAutoMigrateOnImport(apiInfo, newPresetName) {
   return true;
 }
 
-let state = {
+const state = {
   active: false,
-  pollTimer: null,
+  manager: null,
+  checkTimer: null,
   knownPresets: new Set(),
   processedImports: new Map(),
   importInProgress: new Set(),
@@ -382,35 +384,34 @@ function wasImportProcessedRecently(name, windowMs = 15000) {
 }
 
 function refreshKnownPresets(apiInfo) {
+  state.manager = apiInfo.presetManager;
   const names = Array.isArray(apiInfo?.presetNames) ? apiInfo.presetNames : [];
   state.knownPresets = new Set(names);
 }
 
-async function pollPresetList() {
-  ensureKnownPresetManagersSavePresetWrapped();
+// A save or native change can fire before the host finishes updating its list.
+// Coalesce those notifications without waking up when the app is idle.
+function schedulePresetListCheck() {
+  clearTimeout(state.checkTimer);
+  state.checkTimer = setTimeout(() => {
+    state.checkTimer = null;
+    void checkPresetList();
+  }, 200);
+}
 
-  const settings = loadAutomationSettings();
-  const wantImport = settings.presetAutoMigrateOnImportEnabled === true;
-  if (!wantImport) return;
-
+async function checkPresetList() {
   const apiInfo = getCurrentApiInfo();
   if (!apiInfo) return;
-
-  const names = Array.isArray(apiInfo.presetNames) ? apiInfo.presetNames : [];
-  const current = new Set(names);
-
-  const added = [];
-  for (const name of current) {
-    if (!state.knownPresets.has(name)) added.push(name);
-  }
-
-  if (added.length === 0) {
-    state.knownPresets = current;
+  if (apiInfo.presetManager !== state.manager) {
+    ensurePresetManagerSavePresetWrapped(apiInfo.presetManager);
+    refreshKnownPresets(apiInfo);
     return;
   }
-
-  for (const name of added) {
-    if (!name) continue;
+  const previous = state.knownPresets;
+  refreshKnownPresets(apiInfo);
+  if (!loadAutomationSettings().presetAutoMigrateOnImportEnabled) return;
+  for (const name of state.knownPresets) {
+    if (!name || previous.has(name)) continue;
     if (shouldSkipAutoMigrateForPresetName(name)) continue;
     if (wasImportProcessedRecently(name)) continue;
     if (state.importInProgress.has(name)) continue;
@@ -425,10 +426,7 @@ async function pollPresetList() {
       state.importInProgress.delete(name);
     }
   }
-
-  state.knownPresets = current;
 }
-
 
 function findSourcePresetForOaiImport(apiInfo, importingPresetName) {
   if (!apiInfo || !importingPresetName) return null;
@@ -574,17 +572,20 @@ function initPresetStitchAutomation() {
     /* ignore */
   }
 
-  // Import/list watcher (polling, light-weight).
-  state.pollTimer = setInterval(() => {
-    void pollPresetList();
-  }, 2000);
-
-  // Best-effort event hooks; environments differ.
-  try {
-    PT.API.eventOn?.('oai_preset_import_ready', payload => void handleOaiPresetImportReady(payload));
-  } catch {
-    /* ignore */
-  }
+  const events = getSillyTavernContext().eventTypes ?? {};
+  PT.API.eventOn(events.OAI_PRESET_IMPORT_READY ?? 'oai_preset_import_ready', handleOaiPresetImportReady);
+  const changes = new Set([
+    events.OAI_PRESET_CHANGED_AFTER ?? 'oai_preset_changed_after',
+    events.PRESET_CHANGED ?? 'preset_changed',
+    events.PRESET_DELETED ?? 'preset_deleted',
+    events.PRESET_RENAMED ?? 'preset_renamed',
+    events.MAIN_API_CHANGED ?? 'main_api_changed',
+  ]);
+  for (const event of changes) PT.API.eventOn(event, schedulePresetListCheck);
+  if (events.SETTINGS_LOADED) PT.API.eventOn(events.SETTINGS_LOADED, () => {
+    ensureKnownPresetManagersSavePresetWrapped();
+    schedulePresetListCheck();
+  });
 
   state.active = true;
   return true;

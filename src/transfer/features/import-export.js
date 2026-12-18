@@ -4,9 +4,6 @@ import { PT } from '../core/api-compat.js';
 import { cloneDeep, ensureViewportCssVars, escapeHtml, generateUUID, getCurrentApiInfo, getJQuery, getSillyTavernContext } from '../core/utils.js';
 import { notify } from '../core/notify.js';
 import { getCssVar } from '../core/color-utils.js';
-import { getPresetRegexBindings, getAllAvailableRegexes } from './regex-binding.js';
-import { normalizePresetScripts } from './embedded-regex.js';
-import { exportRegexScriptGroupingsForBundle, importRegexScriptGroupingsFromBundle } from './regex-script-grouping.js';
 import { getPresetDataFromManager } from '../preset/preset-manager.js';
 import { CommonStyles } from '../styles/common-styles.js';
 
@@ -190,37 +187,18 @@ async function exportPresetBundle(presetName, { includeGlobalWorldbooks = false 
       throw new Error(`预设 "${presetName}" 不存在`);
     }
 
-    // 获取正则绑定配置
-    const bindings = getPresetRegexBindings(presetName);
-
-    // 获取所有绑定的正则
-    const allRegexes = getAllAvailableRegexes();
-    const boundIds = Array.isArray(bindings.exclusive) ? bindings.exclusive.map(String) : [];
-    const boundRegexes = allRegexes.filter(regex => boundIds.includes(String(regex.id)));
-    const orderedIds = allRegexes.map(r => String(r?.id ?? '')).filter(Boolean);
-    const regexScriptGroupings = exportRegexScriptGroupingsForBundle(boundIds, orderedIds);
-
     const worldbooks = includeGlobalWorldbooks ? await exportGlobalWorldbooks() : null;
 
     // 构建导出数据
     const bundleData = {
-      type: 'preset_with_regex_bundle',
-      version: '2.0',
+      type: 'preset_bundle',
+      version: '3.0',
       metadata: {
         exportTime: new Date().toISOString(),
         presetName: presetName,
-        regexCount: boundRegexes.length,
         worldbookCount: worldbooks?.items?.length ?? 0,
       },
-      preset: preset,
-      regexes: boundRegexes,
-      regexScriptGroupings,
-      bindings: {
-        version: 2,
-        bound: Array.isArray(bindings.bound) ? bindings.bound : [],
-        // keep legacy ids for compatibility with old tools
-        exclusive: boundIds,
-      },
+      preset,
       ...(worldbooks ? { worldbooks } : {}),
     };
 
@@ -256,23 +234,15 @@ async function exportPresetBundle(presetName, { includeGlobalWorldbooks = false 
 // 导入预设包
 async function importPresetBundle(file) {
   try {
-    // 读取文件内容
-    const fileText = await new Promise((resolve, reject) => {
-      const reader = new FileReader();
-      reader.onload = e => resolve(e.target.result);
-      reader.onerror = reject;
-      reader.readAsText(file);
-    });
+    const bundleData = JSON.parse(await file.text());
 
-    // 解析 JSON
-    const bundleData = JSON.parse(fileText);
-
-    // 验证文件格式
-    if (bundleData.type !== 'preset_with_regex_bundle') {
+    // 兼容旧版包格式。只读取预设和世界书，忽略旧包里的其他附件。
+    if (!['preset_bundle', 'preset_with_regex_bundle'].includes(bundleData?.type)) {
       throw new Error('不是有效的预设包文件');
     }
 
-    if (!bundleData.preset || !bundleData.regexes || !bundleData.bindings) {
+    if (typeof bundleData.metadata?.presetName !== 'string' || !bundleData.metadata.presetName.trim() ||
+        !bundleData.preset || typeof bundleData.preset !== 'object' || Array.isArray(bundleData.preset)) {
       throw new Error('预设包文件格式不完整');
     }
 
@@ -286,18 +256,9 @@ async function importPresetBundle(file) {
 
 // 处理导入冲突
 async function handleImportConflicts(bundleData) {
-  const $ = getJQuery();
-  const vars = CommonStyles.getVars();
-
   // 检测预设名冲突（预设没有 name 属性，使用 metadata 中的名称）
   const presetName = bundleData.metadata.presetName;
   const existingPreset = PT.API.getPreset(presetName);
-
-  // 检测正则名冲突
-  const allRegexes = getAllAvailableRegexes();
-  const conflictingRegexes = bundleData.regexes.filter(importRegex =>
-    allRegexes.some(existing => existing.scriptName === importRegex.scriptName),
-  );
 
   const hasWorldbooks = Array.isArray(bundleData?.worldbooks?.items) && bundleData.worldbooks.items.length > 0;
   let conflictingWorldbooks = [];
@@ -316,17 +277,17 @@ async function handleImportConflicts(bundleData) {
   }
 
   // 如果没有冲突，直接导入
-  if (!existingPreset && conflictingRegexes.length === 0 && conflictingWorldbooks.length === 0 && !hasWorldbooks) {
+  if (!existingPreset && !hasWorldbooks) {
     await executeImport(bundleData, 'none', '');
     return;
   }
 
   // 显示导入处理对话框（冲突处理/世界书选项）
-  await showConflictResolutionDialog(bundleData, existingPreset, conflictingRegexes, conflictingWorldbooks);
+  await showConflictResolutionDialog(bundleData, existingPreset, conflictingWorldbooks);
 }
 
 // 显示冲突处理对话框
-async function showConflictResolutionDialog(bundleData, existingPreset, conflictingRegexes, conflictingWorldbooks) {
+async function showConflictResolutionDialog(bundleData, existingPreset, conflictingWorldbooks) {
   const $ = getJQuery();
   const vars = CommonStyles.getVars();
   const themeAccentColor = getCssVar('--SmartThemeEmColor', vars.textColor);
@@ -337,8 +298,7 @@ async function showConflictResolutionDialog(bundleData, existingPreset, conflict
     const safePresetName = escapeHtml(String(presetName ?? ''));
     const hasWorldbooks = Array.isArray(bundleData?.worldbooks?.items) && bundleData.worldbooks.items.length > 0;
     const worldbookCount = bundleData?.worldbooks?.items?.length ?? 0;
-    const hasConflicts =
-      !!existingPreset || (conflictingRegexes?.length ?? 0) > 0 || (conflictingWorldbooks?.length ?? 0) > 0;
+    const hasConflicts = !!existingPreset || conflictingWorldbooks.length > 0;
 
     const dialogHtml = `
       <div id="conflict-resolution-dialog" style="--pt-font-size: ${
@@ -366,22 +326,6 @@ async function showConflictResolutionDialog(bundleData, existingPreset, conflict
                 ? `
               <div style="margin-bottom: 16px; padding: 12px; background: ${vars.sectionBg}; border-radius: 8px;">
                 <strong>预设冲突：</strong> "${safePresetName}" 已存在
-              </div>
-            `
-                : ''
-            }
-
-            ${
-              conflictingRegexes.length > 0
-                ? `
-              <div style="margin-bottom: 16px; padding: 12px; background: ${vars.sectionBg}; border-radius: 8px;">
-                <strong>正则冲突：</strong> ${conflictingRegexes.length} 个正则表达式名称已存在
-                <div style="margin-top: 8px; font-size: ${vars.fontSizeSmall}; color: ${vars.tipColor};">
-                  ${conflictingRegexes
-                    .slice(0, 3)
-                    .map(r => escapeHtml(String(r?.scriptName ?? r?.script_name ?? '')))
-                    .join(', ')}${conflictingRegexes.length > 3 ? '...' : ''}
-                </div>
               </div>
             `
                 : ''
@@ -496,7 +440,6 @@ async function showConflictResolutionDialog(bundleData, existingPreset, conflict
 // 执行导入操作
 async function executeImport(bundleData, action, prefix, { importWorldbooks = true } = {}) {
   try {
-    const $ = getJQuery();
     let presetName = bundleData.metadata.presetName;
 
     // 处理预设名称
@@ -504,75 +447,12 @@ async function executeImport(bundleData, action, prefix, { importWorldbooks = tr
       presetName = prefix + presetName;
     }
 
-    // 导入正则表达式
-    const importedRegexIds = [];
-
-    for (const regex of bundleData.regexes) {
-      // 正则名称字段是 script_name，不是 scriptName
-      let regexName = regex.scriptName ?? regex.script_name;
-
-      // 处理正则名称
-      if (action === 'rename' && prefix) {
-        regexName = prefix + regexName;
-        regex.script_name = regexName; // 更新 script_name
-        regex.scriptName = regexName; // 同时更新 scriptName（兼容性）
-      }
-
-      // 生成新的 ID（避免 ID 冲突）
-      const newId = generateUUID();
-      const oldId = regex.id;
-      regex.id = newId;
-      importedRegexIds.push({ oldId, newId });
-
-      // 使用 PT.API 更新正则列表
-      await PT.API.updateTavernRegexesWith(regexes => {
-        // 如果是覆盖模式，先删除同名正则
-        if (action === 'overwrite') {
-          const existingIndex = regexes.findIndex(r => r.scriptName === regexName || r.script_name === regexName);
-          if (existingIndex !== -1) {
-            regexes.splice(existingIndex, 1);
-          }
-        }
-
-        regexes.push(regex);
-        return regexes;
-      });
-    }
-
-    // 更新绑定配置中的正则 ID
-    const updatedBindings = JSON.parse(JSON.stringify(bundleData.bindings || {}));
-    const mapId = oldId => {
-      const mapping = importedRegexIds.find(m => m.oldId === oldId);
-      return mapping ? mapping.newId : oldId;
-    };
-    if (Array.isArray(updatedBindings.exclusive)) {
-      updatedBindings.exclusive = updatedBindings.exclusive.map(mapId);
-    }
-    if (Array.isArray(updatedBindings.bound)) {
-      updatedBindings.bound = updatedBindings.bound
-        .filter(item => item && typeof item === 'object' && item.id != null)
-        .map(item => ({ ...item, id: mapId(item.id) }));
-      // Ensure legacy list exists for consumers that still read `exclusive`.
-      if (!Array.isArray(updatedBindings.exclusive)) {
-        updatedBindings.exclusive = updatedBindings.bound.map(x => x.id);
-      }
-    }
-
     // 导入预设 - 使用 apiInfo.presetManager.savePreset 创建新预设
     const apiInfo = getCurrentApiInfo();
     if (apiInfo && apiInfo.presetManager) {
-      normalizePresetScripts(bundleData.preset);
-      bundleData.preset.extensions = { ...bundleData.preset.extensions, regexBindings: updatedBindings };
       await apiInfo.presetManager.savePreset(presetName, bundleData.preset);
     } else {
       throw new Error('无法获取预设管理器');
-    }
-
-    // Restore regex grouping metadata (if present in bundle) after ids were remapped.
-    try {
-      await importRegexScriptGroupingsFromBundle(bundleData.regexScriptGroupings, importedRegexIds);
-    } catch (e) {
-      console.warn('导入正则分组失败:', e);
     }
 
     let worldbookResult = null;
@@ -593,15 +473,12 @@ async function executeImport(bundleData, action, prefix, { importWorldbooks = tr
     }
 
     const wb = worldbookResult ? `，世界书: ${worldbookResult.imported} 个` : '';
-    notify.success(`预设包导入成功！预设: ${presetName}，正则: ${bundleData.regexes.length} 个${wb}`);
+    notify.success(`预设包导入成功！预设: ${presetName}${wb}`);
   } catch (error) {
     console.error('执行导入失败:', error);
     throw error;
   }
 }
-
-// 使用现有的 generateUUID 函数
-
 
 export {
   exportPresetBundle,

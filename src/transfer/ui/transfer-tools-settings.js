@@ -16,8 +16,6 @@ import {
   getTransferToolFeatureFlags,
   setEntryMoreBtnEnabled,
   setEntryStatesPanelEnabled,
-  setRegexBindingFeatureEnabled,
-  setRegexScriptGroupingEnabled,
   setWorldbookEntryGroupingEnabled,
   setWorldbookGroupingEnabled,
   setThemeGroupingEnabled,
@@ -103,6 +101,14 @@ function applyTransferToolsTabKey(tabKey, { persist = true } = {}) {
     $panel.attr('aria-hidden', isActive ? 'false' : 'true');
   });
 
+  if (nextKey === 'snapshots') {
+    const panel = $('#pt-transfer-tools-panel-snapshots');
+    if (!panel.children().length) panel.html(createSnapshotManagementPanel());
+    initSnapshotManagementPanel().catch(err => {
+      console.error('[PresetTransfer] 初始化快照管理面板失败:', err);
+    });
+  }
+
   if (persist) setSavedTransferToolsTabKey(nextKey);
 }
 
@@ -148,14 +154,6 @@ function renderPanel() {
           <label class="checkbox_label alignItemsCenter flexGap5" for="pt-enable-entry-states-panel">
             <input id="pt-enable-entry-states-panel" type="checkbox" style="accent-color: ${themeAccentColor};" />
             <small>条目状态</small>
-          </label>
-          <label class="checkbox_label alignItemsCenter flexGap5" for="pt-enable-regex-binding">
-            <input id="pt-enable-regex-binding" type="checkbox" style="accent-color: ${themeAccentColor};" />
-            <small>预设正则</small>
-          </label>
-          <label class="checkbox_label alignItemsCenter flexGap5" for="pt-enable-regex-script-grouping">
-            <input id="pt-enable-regex-script-grouping" type="checkbox" style="accent-color: ${themeAccentColor};" />
-            <small>正则分组</small>
           </label>
           <label class="checkbox_label alignItemsCenter flexGap5" for="pt-enable-entry-more-btn">
             <input id="pt-enable-entry-more-btn" type="checkbox" style="accent-color: ${themeAccentColor};" />
@@ -214,8 +212,6 @@ function renderPanel() {
 function syncUiFromFlags(flags) {
   const $ = getJQuery();
   $('#pt-enable-entry-states-panel').prop('checked', !!flags.entryStatesPanelEnabled);
-  $('#pt-enable-regex-binding').prop('checked', !!flags.regexBindingEnabled);
-  $('#pt-enable-regex-script-grouping').prop('checked', !!flags.regexScriptGroupingEnabled);
   $('#pt-enable-entry-more-btn').prop('checked', !!flags.entryMoreBtnEnabled);
   $('#pt-enable-worldbook-grouping').prop('checked', !!flags.worldbookGroupingEnabled);
   $('#pt-enable-worldbook-entry-grouping').prop('checked', !!flags.worldbookEntryGroupingEnabled);
@@ -293,20 +289,6 @@ function bindEvents() {
       applyTransferToolFeatureToggles();
     });
 
-  $('#pt-enable-regex-binding')
-    .off('input.pt')
-    .on('input.pt', async function () {
-      await setRegexBindingFeatureEnabled($(this).prop('checked'));
-      applyTransferToolFeatureToggles();
-    });
-
-  $('#pt-enable-regex-script-grouping')
-    .off('input.pt')
-    .on('input.pt', function () {
-      setRegexScriptGroupingEnabled($(this).prop('checked'));
-      applyTransferToolFeatureToggles();
-    });
-
   $('#pt-enable-preset-auto-migrate-import')
     .off('input.pt')
     .on('input.pt', function () {
@@ -356,23 +338,19 @@ export function initTransferToolsSettingsPanel(target) {
   const $ = getJQuery();
   const host = $(target);
   if (!host?.length) return false;
-  if ($(`#${CONTAINER_ID}`).length) return true;
+  const root = $(`#${CONTAINER_ID}`);
+  if (root.length) {
+    if (root.attr('data-pt-transfer-tools-tab') === 'snapshots') applyTransferToolsTabKey('snapshots', { persist: false });
+    return true;
+  }
 
   host.append(renderPanel());
-
-  // 插入快照管理面板内容
-  $('#pt-transfer-tools-panel-snapshots').html(createSnapshotManagementPanel());
 
   const flags = getTransferToolFeatureFlags();
   syncUiFromFlags(flags);
   syncPresetAutomationUi();
   bindEvents();
   initPresetChangeAutoRefresh();
-
-  // 初始化快照管理面板
-  initSnapshotManagementPanel().catch(err => {
-    console.error('[PresetTransfer] 初始化快照管理面板失败:', err);
-  });
 
   return true;
 }

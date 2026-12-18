@@ -1,7 +1,7 @@
-import { mountDrag, styleSortable } from './drag.js?v=1.7.1';
+import { mountDrag, styleSortable } from './drag.js?v=1.8.0';
 import { layoutWorldCards } from './world-mobile.js';
 import { mountWorldReplace } from './world-replace.js';
-import { element, section, setting, text } from './ui.js?v=1.7.1';
+import { element, section, setting, text } from './ui.js?v=1.8.0';
 
 const fields = [
     ['additional', '额外匹配来源', 'input[name="matchCharacterDescription"]', '.inline-drawer'],
@@ -53,24 +53,25 @@ export function applyWorldLayoutDefaults(settings) {
 
 export function createWorldTools(settings) {
     const attached = new WeakSet();
-    const marked = new Set();
-    let lastSlim = '';
+    // Dropping a page must also release its controls, even without a subsequent render.
+    const marked = new WeakMap();
     const mobile = window.matchMedia('(max-width: 768px)');
-    mobile.addEventListener('change', update);
+    mobile.addEventListener('change', () => update());
 
     const customOrder = () => document.querySelector('#world_info_sort_order option:checked')?.dataset.rule === 'custom';
     const inSearch = () => [...document.querySelectorAll('#world_info_search, #world_popup_search')].some(input => input.value.trim());
 
     function enableDepthInput(input) {
-        input.disabled = false;
+        if (input.disabled) input.disabled = false;
         input.style.removeProperty('visibility');
         if (!input.placeholder) input.placeholder = '4';
     }
 
-    function update() {
+    function update(changedEntries) {
         const list = document.getElementById('world_popup_entries_list');
         if (!list) return;
         if (!attached.has(list)) {
+            changedEntries = undefined;
             attached.add(list);
             mountWorldReplace(list);
             const $ = globalThis.jQuery ?? globalThis.$;
@@ -89,38 +90,39 @@ export function createWorldTools(settings) {
                 },
             });
         }
-        layoutWorldCards(list, mobile.matches);
-        list.classList.toggle('wpt-world-line', settings.worldDrag === 'line' && customOrder());
-        styleSortable(list, customOrder() ? settings.worldDrag : 'off', settings.worldClone, settings.worldAppend);
-        // TT hides and disables the value outside at-depth positions. The existing input
-        // handler also accepts and saves a depth for use when the position is changed later.
-        for (const field of list.querySelectorAll('input[name="depth"]')) enableDepthInput(field);
-
+        const custom = customOrder();
+        list.classList.toggle('wpt-world-line', settings.worldDrag === 'line' && custom);
+        styleSortable(list, custom ? settings.worldDrag : 'off', settings.worldClone, settings.worldAppend);
         const mask = settings.slimWorld ? fields.filter(([id]) => settings[`worldHide_${id}`]) : [];
-        const signature = mask.map(([id]) => id).join(',');
-        if (!signature && lastSlim === signature) return;
+        for (const entry of changedEntries ?? list.querySelectorAll('.world_entry')) {
+            if (changedEntries && !list.contains(entry)) continue;
+            layoutWorldCards(entry, mobile.matches);
+            // Keep TT's depth control usable even when switching positions.
+            for (const input of entry.querySelectorAll('input[name="depth"]')) enableDepthInput(input);
+            applyLayout(entry, mask);
+        }
+    }
+
+    function applyLayout(entry, mask) {
+        const previous = marked.get(entry);
+        if (!mask.length && !previous) return;
         const next = new Set();
-        for (const control of list.querySelectorAll(mask.map(([, , selector]) => selector).join(',') || '.wpt-no-controls')) {
-            const entry = control.closest('.world_entry');
-            for (const [, , selector, wrapper] of mask) {
-                if (!entry || !control.matches(selector)) continue;
+        for (const [, , selector, wrapper] of mask) {
+            for (const control of entry.querySelectorAll(selector)) {
                 const clear = (wrapper && control.closest(wrapper)) || control.closest('.world_entry_form_control')
                     || control.closest('.range-block-range')?.parentElement || control;
                 if (clear !== entry && entry.contains(clear) && !clear.querySelector('[name="content"]')) next.add(clear);
             }
         }
-        if (mask.length) {
-            for (const row of list.querySelectorAll('.world_entry_edit > .flex-container.wide100p.flexGap10, [name="keywordsAndLogicBlock"], [name="perEntryOverridesBlock"]')) {
+        if (next.size) {
+            for (const row of entry.querySelectorAll('.world_entry_edit > .flex-container.wide100p.flexGap10, [name="keywordsAndLogicBlock"], [name="perEntryOverridesBlock"]')) {
                 if (row.children.length && [...row.children].every(child => next.has(child))) next.add(row);
             }
         }
-        for (const previous of marked) if (!next.has(previous)) previous.classList.remove('wpt-hidden');
-        marked.clear();
-        for (const target of next) {
-            target.classList.add('wpt-hidden');
-            marked.add(target);
-        }
-        lastSlim = signature;
+        if (previous) for (const node of previous) if (!next.has(node)) node.classList.remove('wpt-hidden');
+        for (const node of next) if (!node.classList.contains('wpt-hidden')) node.classList.add('wpt-hidden');
+        if (next.size) marked.set(entry, next);
+        else marked.delete(entry);
     }
 
     function render(save, onSortChange) {

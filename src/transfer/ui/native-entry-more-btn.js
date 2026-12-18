@@ -11,7 +11,7 @@ const MENU_SELECTOR = '.pt-entry-more-menu';
 const EVENT_NAMESPACE = '.pt-entry-more-btn';
 
 let eventsBound = false;
-let listObserver;
+let openMenu = null;
 let decorateFrame = 0;
 let nativeEntryMoreEnabled = false;
 
@@ -24,9 +24,10 @@ function notify(type, message) {
 }
 
 function closeEntryMoreMenu() {
-  const $ = getJQuery();
-  $(MENU_SELECTOR).remove();
-  $(MORE_BUTTON_SELECTOR).removeClass('is-open');
+  if (!openMenu) return;
+  openMenu.menu.remove();
+  openMenu.buttonElement.classList.remove('is-open');
+  openMenu = null;
 }
 
 function stopEvent(event) {
@@ -112,16 +113,6 @@ async function handleDuplicateEntry(identifier) {
   notify('success', `\u5df2\u590d\u5236\u6761\u76ee\uff1a${entry.name ?? identifier}`);
 }
 
-async function handleBeautifyEntry(identifier) {
-  const apiInfo = getCurrentApiInfo();
-  if (!apiInfo) {
-    throw new Error('\u65e0\u6cd5\u8bbf\u95ee\u5f53\u524d\u9884\u8bbe\u7ba1\u7406\u5668\u3002');
-  }
-
-  const { openBeautifyModal } = await import('./entry-beautify-modal.js');
-  await openBeautifyModal(identifier, apiInfo);
-}
-
 async function handleDeleteEntry(identifier) {
   const apiInfo = getCurrentApiInfo();
   if (!apiInfo) {
@@ -186,11 +177,7 @@ async function handleDeleteEntry(identifier) {
 function showEntryMoreMenu(buttonElement, identifier) {
   const $ = getJQuery();
   const vars = CommonStyles.getVars();
-  const existingMenu = $(MENU_SELECTOR);
-  const isSameButtonOpen =
-    existingMenu.length &&
-    existingMenu.attr('data-pt-identifier') === identifier &&
-    $(buttonElement).hasClass('is-open');
+  const isSameButtonOpen = openMenu?.buttonElement === buttonElement && openMenu.menu[0].isConnected;
 
   closeEntryMoreMenu();
   if (isSameButtonOpen) return;
@@ -205,9 +192,6 @@ function showEntryMoreMenu(buttonElement, identifier) {
       ">
       <button type="button" class="pt-entry-more-action" data-pt-action="duplicate">
         \u590d\u5236\u6761\u76ee
-      </button>
-      <button type="button" class="pt-entry-more-action" data-pt-action="beautify">
-        \u7f8e\u5316\u6b63\u5219
       </button>
       <button type="button" class="pt-entry-more-action" data-pt-action="delete">
         \u5220\u9664\u6761\u76ee
@@ -229,11 +213,6 @@ function showEntryMoreMenu(buttonElement, identifier) {
         return;
       }
 
-      if (action === 'beautify') {
-        await handleBeautifyEntry(identifier);
-        return;
-      }
-
       if (action === 'delete') {
         await handleDeleteEntry(identifier);
         return;
@@ -246,6 +225,7 @@ function showEntryMoreMenu(buttonElement, identifier) {
 
   const $panelContainer = findPanelContainer(buttonElement);
   ($panelContainer.length ? $panelContainer : $(getParentDocument().body)).append(menu);
+  openMenu = { menu, buttonElement };
   positionEntryMoreMenu(menu[0], buttonElement);
   $(buttonElement).addClass('is-open');
 }
@@ -286,7 +266,7 @@ function bindDocumentEvents() {
   $document
     .off(`mousedown${EVENT_NAMESPACE}`)
     .on(`mousedown${EVENT_NAMESPACE}`, (event) => {
-      if (!$(event.target).closest(`${MENU_SELECTOR}, ${MORE_BUTTON_SELECTOR}`).length) {
+      if (openMenu && !$(event.target).closest(`${MENU_SELECTOR}, ${MORE_BUTTON_SELECTOR}`).length) {
         closeEntryMoreMenu();
       }
     });
@@ -308,6 +288,7 @@ function bindDocumentEvents() {
 function decorateNativeRows() {
   if (!nativeEntryMoreEnabled) return;
   const list = getParentDocument().querySelector('#completion_prompt_manager ul#completion_prompt_manager_list:not(.wpt-duplicate-list)');
+  if (openMenu && !openMenu.buttonElement.isConnected) closeEntryMoreMenu();
   if (!list) return;
   if (list.closest('.bai-bai-preset-vue-list-host') || list.classList.contains('wpt-group-view')) {
     list.querySelectorAll(MORE_BUTTON_SELECTOR).forEach(button => button.remove());
@@ -334,13 +315,8 @@ function scheduleDecorate() {
 function initNativeEntryMoreBtns() {
   nativeEntryMoreEnabled = true;
   bindDocumentEvents();
-  if (!listObserver) {
-    listObserver = new MutationObserver(records => {
-      if (records.some(record => record.target.closest?.('#completion_prompt_manager'))) scheduleDecorate();
-    });
-    listObserver.observe(getParentDocument().body, { childList: true, subtree: true });
-    getParentDocument().addEventListener('wpt-preset-layout', scheduleDecorate);
-  }
+  // The toolkit already tracks native list replacements and control changes.
+  getParentDocument().addEventListener('wpt-preset-layout', scheduleDecorate);
   scheduleDecorate();
 }
 
@@ -357,8 +333,6 @@ function destroyNativeEntryMoreBtns() {
     eventsBound = false;
   }
 
-  listObserver?.disconnect();
-  listObserver = null;
   parentDocument.removeEventListener('wpt-preset-layout', scheduleDecorate);
   closeEntryMoreMenu();
   $(MORE_BUTTON_SELECTOR).remove();

@@ -23,7 +23,6 @@ function hasNonDefaultPrefs(value) {
     'entryMoreBtnEnabled',
     'worldbookEntryGroupingEnabled',
     'worldbookGroupingEnabled',
-    'regexScriptGroupingEnabled',
     'presetAutoMigrateOnImportEnabled',
   ];
   return keys.some((key) => Object.prototype.hasOwnProperty.call(value, key) && value[key] !== defaults[key]);
@@ -41,7 +40,6 @@ function getDefaultSettings() {
     worldbookEntryGroupingEnabled: true,
     worldbookGroupingEnabled: true,
     themeGroupingEnabled: true,
-    regexScriptGroupingEnabled: true,
     // Preset stitches automation
     presetAutoMigrateOnImportEnabled: true,
     // Per-base stitch snapshot (single source-of-truth)

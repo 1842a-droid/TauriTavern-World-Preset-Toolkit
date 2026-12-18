@@ -24,22 +24,29 @@ function withMembers(group, memberUids) {
 }
 
 export function readEntryGroups(data, visibleOrder = []) {
-  const order = orderByDisplayIndex(data);
-  const available = new Set(order);
+  // Only old range-based groups need a sorted copy of the entire book.
+  let order, available;
+  function exists(uid) {
+    if (Object.hasOwn(data.entries, uid) && String(data.entries[uid]?.uid) === uid) return true;
+    // Verify non-standard keys before treating a saved member as deleted.
+    available ??= new Set(order ?? Object.values(data.entries).filter(Boolean).map(entry => String(entry.uid)));
+    return available.has(uid);
+  }
   return rawGroupings(data).filter(group => group && typeof group === 'object').map((group, index) => {
     const identity = { id: group.id || 'legacy-' + index, name: group.name || group.groupName || '分组', mode: 'inclusive' };
     if (Array.isArray(group.memberUids)) {
-      return withMembers(identity, [...new Set(group.memberUids.map(String))].filter(uid => available.has(uid)));
+      return withMembers(identity, [...new Set(group.memberUids.map(String))].filter(exists));
     }
+    order ??= orderByDisplayIndex(data);
     const startIndex = group.startIndex ?? group.legacyStartIndex;
     const endIndex = group.endIndex ?? group.legacyEndIndex;
     const indexOrder = visibleOrder[startIndex] && visibleOrder[endIndex] ? visibleOrder : order;
     const start = group.startUid ?? indexOrder[startIndex];
     const end = group.endUid ?? indexOrder[endIndex];
-    const members = membersBetween(visibleOrder, start, end).filter(uid => available.has(uid));
+    const members = membersBetween(visibleOrder, start, end).filter(exists);
     const resolved = members.length ? members : membersBetween(order, start, end);
     // A range saved by an older version may have already lost one of its anchors.
-    return withMembers(identity, resolved.length ? resolved : [...new Set([String(start), String(end)])].filter(uid => available.has(uid)));
+    return withMembers(identity, resolved.length ? resolved : [...new Set([String(start), String(end)])].filter(exists));
   });
 }
 

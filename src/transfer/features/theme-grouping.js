@@ -1174,7 +1174,7 @@ function uninstallSelect2GroupingHandlers(selectEl) {
 }
 
 let enabled = false;
-let retryTimer = null;
+let activeSelect = null;
 
 function addCreateGroupButton(selectEl) {
   const $ = getJQuery();
@@ -1221,23 +1221,15 @@ function addCreateGroupButton(selectEl) {
   $('#pt-theme-group-filter-btn').remove();
 }
 
-async function tryInit() {
+export function initThemeGrouping() {
   const $ = getJQuery();
-  if (!$?.fn?.select2) {
-    console.log('[ThemeGrouping] Select2 not available');
-    return false;
-  }
-
+  if (!$?.fn?.select2) return;
+  const $themesSelect = $('#themes');
+  if (activeSelect && activeSelect !== $themesSelect[0]) destroyThemeGrouping();
+  if (enabled || !$themesSelect.length) return;
   try {
-    const $themesSelect = $('#themes');
-    if (!$themesSelect.length) {
-      console.log('[ThemeGrouping] #themes element not found');
-      return false;
-    }
-
-    // Initialize Select2 if not already initialized
+    // The host re-runs initialization when the theme selector is mounted or replaced.
     if (!isSelect2Initialized($themesSelect)) {
-      console.log('[ThemeGrouping] Initializing Select2 on #themes');
       $themesSelect.select2({
         width: '100%',
         minimumResultsForSearch: 5,
@@ -1251,46 +1243,19 @@ async function tryInit() {
 
     // 绑定滚动自动关闭逻辑
     bindSelect2AutoClose('dialogue_popup');
-
-    console.log('[ThemeGrouping] Initialized successfully');
-    return true;
+    activeSelect = $themesSelect[0];
+    enabled = true;
   } catch (error) {
     console.error('[ThemeGrouping] Initialization error:', error);
-    return false;
   }
-}
-
-export function initThemeGrouping() {
-  if (enabled) return;
-  enabled = true;
-
-  console.log('[ThemeGrouping] Starting initialization');
-
-  const attempt = async () => {
-    if (!enabled) return;
-    const ok = await tryInit();
-    if (!ok) {
-      retryTimer = setTimeout(attempt, 1000);
-    } else {
-      retryTimer = null;
-    }
-  };
-
-  void attempt();
 }
 
 export function destroyThemeGrouping() {
-  console.log('[ThemeGrouping] Destroying');
   enabled = false;
-
-  if (retryTimer) {
-    clearTimeout(retryTimer);
-    retryTimer = null;
-  }
-
   const $ = getJQuery();
-  const $themesSelect = $('#themes');
-  if ($themesSelect?.length) {
+  const $themesSelect = $(activeSelect);
+  activeSelect = null;
+  if ($themesSelect.length) {
     uninstallSelect2GroupingHandlers($themesSelect[0]);
     $themesSelect.off('.theme-drag').off('.pt-theme-batch');
     $themesSelect[0].removeEventListener('change', onThemeChangeCapture, true);

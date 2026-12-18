@@ -12,7 +12,6 @@ import { getActiveTransferAdapter } from '../transfer/transfer-context.js';
 import { showCompareModal } from '../ui/compare-modal.js';
 import { deleteSelectedEntries } from '../ui/edit-modal.js';
 import { bindFavoritesPanelEvents, closeFavoritesPanels } from '../ui/favorite-panel.js';
-import { updatePresetRegexStatus } from '../ui/regex-ui.js';
 import { createWorldbookBatchManageModal } from '../worldbook/batch-delete.js';
 import { loadSearchSettings, updateSearchSettings } from '../settings/search-settings.js';
 import { initDragDrop } from './drag-drop-events.js';
@@ -282,7 +281,6 @@ function bindTransferEvents(apiInfo, modal) {
       '#preset-transfer-modal',
       '#edit-entry-modal',
       '#compare-modal',
-      '#pt-entry-beautify-modal',
       '#batch-delete-modal',
       '#batch-edit-modal',
       '#preview-modal',
@@ -347,32 +345,10 @@ function bindTransferEvents(apiInfo, modal) {
 
   // 预设选择变化时重置界面
   leftSelect.add(rightSelect).on('change', function () {
-    const $this = $(this);
-    const isLeftSelect = $this.is('#left-preset');
-    const newPresetName = $this.val();
-
-    // 获取之前的预设名称（用于正则切换）
-    const previousPresetName = $this.data('previous-value');
-
     // 更新按钮状态
     loadBtn.prop('disabled', !leftSelect.val() && !rightSelect.val());
     resetInterface();
     saveCurrentSettings();
-
-    // 更新正则绑定状态显示（全局监听器会处理正则切换）
-    if (newPresetName) {
-      updatePresetRegexStatus(newPresetName);
-    }
-
-    // 保存当前值作为下次的"之前值"
-
-    // 更新正则绑定状态显示（全局监听器会处理正则切换）
-    if (newPresetName) {
-      updatePresetRegexStatus(newPresetName);
-    }
-
-    // 保存当前值作为下次的"之前值"
-    $this.data('previous-value', newPresetName);
   });
 
   loadBtn.on('click', () => loadAndDisplayEntries(apiInfo));

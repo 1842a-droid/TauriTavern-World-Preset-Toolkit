@@ -1,28 +1,9 @@
-import { PT } from '../core/api-compat.js';
 import { loadTransferSettings, saveTransferSettings } from '../settings/settings-manager.js';
-import { init as startGlobalPresetListener, stop as stopGlobalPresetListener } from './global-listener.js';
-import {
-  getRegexBindingEnabled,
-  setRegexBindingEnabled,
-  getPresetRegexBindings,
-  getDefaultRegexBindings,
-  switchPresetRegexes,
-} from './regex-binding.js';
 import { initNativeEntryMoreBtns, destroyNativeEntryMoreBtns } from '../ui/native-entry-more-btn.js';
 import * as NativePanel from '../ui/native-panel.js';
-import * as RegexScriptGroupingUI from '../ui/regex-script-grouping-ui.js';
 import * as WorldbookEntryGroupingUI from '../ui/worldbook-entry-grouping-ui.js';
-import { unhookPresetSaveToProtectExtensions } from './entry-states.js';
 import * as WorldbookGrouping from './worldbook-grouping.js';
 import * as ThemeGrouping from './theme-grouping.js';
-
-function getCurrentPresetName() {
-  try {
-    return PT.API.getLoadedPresetName?.() ?? null;
-  } catch {
-    return null;
-  }
-}
 
 export function getTransferToolFeatureFlags() {
   const settings = loadTransferSettings();
@@ -31,8 +12,6 @@ export function getTransferToolFeatureFlags() {
     entryMoreBtnEnabled: settings.entryMoreBtnEnabled !== false,
     worldbookEntryGroupingEnabled: !!settings.worldbookEntryGroupingEnabled,
     worldbookGroupingEnabled: !!settings.worldbookGroupingEnabled,
-    regexScriptGroupingEnabled: !!settings.regexScriptGroupingEnabled,
-    regexBindingEnabled: getRegexBindingEnabled() !== false,
     themeGroupingEnabled: !!settings.themeGroupingEnabled,
   };
 }
@@ -61,43 +40,10 @@ export function setWorldbookGroupingEnabled(enabled) {
   saveTransferSettings(settings);
 }
 
-export function setRegexScriptGroupingEnabled(enabled) {
-  const settings = loadTransferSettings();
-  settings.regexScriptGroupingEnabled = !!enabled;
-  saveTransferSettings(settings);
-}
-
 export function setThemeGroupingEnabled(enabled) {
   const settings = loadTransferSettings();
   settings.themeGroupingEnabled = !!enabled;
   saveTransferSettings(settings);
-}
-
-export async function setRegexBindingFeatureEnabled(enabled) {
-  const nextValue = !!enabled;
-  const prevValue = getRegexBindingEnabled() !== false;
-  if (nextValue === prevValue) return;
-
-  setRegexBindingEnabled(nextValue);
-  localStorage.setItem('preset-transfer-regex-binding-enabled', String(nextValue));
-
-  // Apply effect immediately for the current preset to match legacy toggle behavior.
-  try {
-    const currentPreset = getCurrentPresetName();
-    if (currentPreset) {
-      if (nextValue) {
-        await switchPresetRegexes(null, currentPreset);
-      } else {
-        const currentBindings = getPresetRegexBindings(currentPreset);
-        await switchPresetRegexes(currentPreset, null, {
-          fromBindings: currentBindings,
-          toBindings: getDefaultRegexBindings(),
-        });
-      }
-    }
-  } catch {
-    /* ignore */
-  }
 }
 
 export function applyTransferToolFeatureToggles() {
@@ -105,21 +51,6 @@ export function applyTransferToolFeatureToggles() {
 
   // Native preset-side panels
   NativePanel.syncNativePanelsWithFeatureFlags?.(flags);
-
-  // Preset switch listener (needed for regex binding and native panels).
-  if (flags.entryStatesPanelEnabled || flags.regexBindingEnabled) {
-    startGlobalPresetListener();
-  } else {
-    stopGlobalPresetListener();
-    unhookPresetSaveToProtectExtensions?.();
-  }
-
-  // Native Regex scripts grouping UI
-  if (flags.regexScriptGroupingEnabled) {
-    RegexScriptGroupingUI.initRegexScriptGroupingUi?.();
-  } else {
-    RegexScriptGroupingUI.destroyRegexScriptGroupingUi?.();
-  }
 
   // Worldbook entry grouping UI (World Info editor entries list)
   WorldbookEntryGroupingUI.initWorldbookEntryGroupingUi(flags.worldbookEntryGroupingEnabled);
@@ -138,7 +69,7 @@ export function applyTransferToolFeatureToggles() {
     ThemeGrouping.destroyThemeGrouping?.();
   }
 
-  // Entry more button (copy entry + beautify regex + delete entry)
+  // Entry more button
   if (flags.entryMoreBtnEnabled) {
     initNativeEntryMoreBtns();
   } else {

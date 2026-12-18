@@ -1,57 +1,41 @@
 import { getJQuery } from '../core/utils.js';
 
-const boundContainers = new Set(); // 用于跟踪已绑定的容器
+const containers = new Map();
+const active = new WeakMap();
 
-function closeOpenSelect2InDrawer(drawer) {
-  const $ = getJQuery();
-  if (!$ || !drawer) return;
-  const $drawer = $(drawer);
-  const $openSelects = $drawer.find('select.select2-hidden-accessible').filter((_, el) => {
-    const instance = $(el).data('select2');
-    return typeof instance?.isOpen === 'function' && instance.isOpen();
-  });
+function trackOpenSelect(event) {
+  const select = event.target;
+  const $select = getJQuery()(select);
+  // The global world selector may be inside both WIMultiSelector and world_popup.
+  let drawer;
+  for (let node = select.parentElement; node; node = node.parentElement) {
+    if (containers.has(node.id)) drawer = node;
+  }
+  if (!drawer) return;
 
-  $openSelects.each((_, el) => {
-    if (typeof $(el).select2 === 'function') {
-      $(el).select2('close');
-    }
-  });
+  // Attach only while a dropdown is open. Select2 can destroy an open control
+  // without emitting close, so retire any previous binding when reopening.
+  active.get(drawer)?.abort();
+  const controller = new AbortController();
+  active.set(drawer, controller);
+  const close = () => controller.abort();
+  $select.one('select2:close.pt-autoclose', close);
+  controller.signal.addEventListener('abort', () => {
+    $select.off('select2:close.pt-autoclose', close);
+    active.delete(drawer);
+  }, { once: true });
+  const requiredClass = containers.get(drawer.id);
+  const onScroll = ({ target }) => {
+    if (!drawer.contains(select) || !$select.data('select2')?.isOpen?.()) return close();
+    if (requiredClass && !drawer.classList.contains(requiredClass)) return;
+    if (!target.closest?.('.select2-container, .select2-dropdown')) $select.select2('close');
+  };
+  const options = { capture: true, passive: true, signal: controller.signal };
+  for (const type of ['wheel', 'touchmove', 'scroll']) drawer.addEventListener(type, onScroll, options);
 }
 
-/**
- * 为指定容器绑定 select2 自动关闭逻辑
- * @param {string} containerId - 容器的 ID（如 'left-nav-panel' 或 'preset-transfer-modal'）
- * @param {Object} options - 可选配置
- * @param {string} options.requiredClass - 容器必须具有的类名（可选）
- */
-export function bindSelect2AutoClose(containerId, options = {}) {
-  if (boundContainers.has(containerId) || typeof document === 'undefined') return;
-  boundContainers.add(containerId);
-
-  const { requiredClass } = options;
-
-  const handler = (event) => {
-    const container = document.getElementById(containerId);
-    if (!container) return;
-
-    // 如果指定了必需的类名，检查容器是否具有该类
-    if (requiredClass && !container.classList.contains(requiredClass)) return;
-
-    const target = event?.target;
-    const inContainer = target instanceof Element && container.contains(target);
-    const inDropdown = target instanceof Element && target.closest('.select2-container, .select2-dropdown');
-
-    // 只有在容器内滚动，但不在下拉菜单内时，才关闭 select2
-    if (!inContainer) return; // 不在容器内，不处理
-    if (inDropdown) return; // 在下拉菜单内，不关闭（允许滚动）
-    closeOpenSelect2InDrawer(container); // 在容器内但不在下拉菜单内，关闭
-  };
-
-  // 监听 wheel 和 touchmove 事件(用于检测滚动手势)
-  document.addEventListener('wheel', handler, { capture: true, passive: true });
-  document.addEventListener('touchmove', handler, { capture: true, passive: true });
-
-  // 监听 scroll 事件(用于检测实际的滚动行为)
-  // 使用 capture 阶段捕获所有滚动事件
-  document.addEventListener('scroll', handler, { capture: true, passive: true });
+export function bindSelect2AutoClose(containerId, { requiredClass } = {}) {
+  if (typeof document === 'undefined' || containers.has(containerId)) return;
+  if (!containers.size) getJQuery()(document).on('select2:open.pt-autoclose', 'select', trackOpenSelect);
+  containers.set(containerId, requiredClass);
 }

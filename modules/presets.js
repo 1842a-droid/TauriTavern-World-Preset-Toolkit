@@ -1,13 +1,15 @@
-import { createBackupTools } from './backups.js?v=1.7.1';
-import { copyLibraryToPreset, libraryPreview, listLibrary, removeLibraryRecord } from './prompt-library.js?v=1.7.1';
-import { createPresetGroups } from './preset-groups.js?v=1.7.1';
-import { beginPresetSwitch, finishPresetSwitch, incompleteMessage, isPresetReady, isPresetShell, promptSnapshot } from './preset-state.js?v=1.7.1';
-import { getPresetListView } from './preset-list-host.js?v=1.7.1';
-import { mountDrag } from './drag.js?v=1.7.1';
-import { button, element, notify, setting, text } from './ui.js?v=1.7.1';
+import { createBackupTools } from './backups.js?v=1.8.0';
+import { copyLibraryToPreset, libraryPreview, listLibrary, removeLibraryRecord } from './prompt-library.js?v=1.8.0';
+import { createPresetGroups } from './preset-groups.js?v=1.8.0';
+import { beginPresetSwitch, finishPresetSwitch, incompleteMessage, isPresetReady, isPresetShell, promptSnapshot } from './preset-state.js?v=1.8.0';
+import { getPresetListView } from './preset-list-host.js?v=1.8.0';
+import { mountDrag } from './drag.js?v=1.8.0';
+import { button, element, notify, setting, text } from './ui.js?v=1.8.0';
 
 const listId = 'completion_prompt_manager_list';
 const rowSelector = 'li[data-pm-identifier], li[data-wpt-group-header]';
+const collapseAnchors = ['character_names_display', 'openai_enable_web_search', 'openai_function_calling',
+    'openai_request_images', 'openai_reasoning_effort', 'openai_verbosity', 'openai_logit_bias_preset', 'openai_show_thoughts'];
 
 export const presetDefaults = {
     promptTools: true,
@@ -57,18 +59,22 @@ export function createPresetTools(ctx, settings) {
     function collapse() {
         const host = document.getElementById('openai_settings');
         if (!host) return;
-        let toggle = host.querySelector(':scope > .wpt-native-collapse');
+        const children = Array.from(host.children);
+        let toggle = children.find(node => node.classList.contains('wpt-native-collapse'));
         if (!settings.collapseSettings) {
             toggle?.remove();
-            for (const node of host.querySelectorAll(':scope > .wpt-collapse-block')) node.classList.remove('wpt-collapse-block', 'wpt-hidden');
+            for (const node of children) {
+                if (node.classList.contains('wpt-collapse-block')) node.classList.remove('wpt-collapse-block', 'wpt-hidden');
+            }
             return;
         }
-        const anchors = ['#character_names_display', '#openai_enable_web_search', '#openai_function_calling', '#openai_request_images', '#openai_reasoning_effort', '#openai_verbosity', '#openai_logit_bias_preset', '#openai_show_thoughts'];
-        const blocks = Array.from(host.children).filter(node => !node.querySelector('#completion_prompt_manager') && node.querySelector(anchors.join(',')));
+        // Walk up from the known settings, avoiding a scan of the full prompt list on each redraw.
+        const anchored = new Set(collapseAnchors.map(id => document.getElementById(id)?.parentElement?.closest('#openai_settings > *')));
+        const blocks = children.filter(node => anchored.has(node) && !node.querySelector('#completion_prompt_manager'));
         if (!blocks.length) return;
         const apply = () => {
             for (const block of blocks) {
-                block.classList.add('wpt-collapse-block');
+                block.classList.toggle('wpt-collapse-block', true);
                 block.classList.toggle('wpt-hidden', !toggle.open);
             }
         };
@@ -129,7 +135,7 @@ export function createPresetTools(ctx, settings) {
         if (!host) return;
         const current = manager();
         const name = current?.getSelectedPresetName();
-        const notice = document.querySelector('.wpt-preset-recovery');
+        const notice = document.getElementsByClassName('wpt-preset-recovery')[0];
         const missing = Boolean(name && isPresetShell(current.getCompletionPresetByName(name)));
         // At startup TT may restore the previous working list without a change event.
         // Keep unsaved settings intact, but never present that list as this preset.

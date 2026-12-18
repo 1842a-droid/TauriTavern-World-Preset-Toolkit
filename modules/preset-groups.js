@@ -1,8 +1,8 @@
 import { readGroupData, serializeFavorites, serializeGroups } from './group-data.js';
-import { isPresetReady, movePromptRows, withPromptOrder } from './preset-state.js?v=1.7.1';
-import { writeLibrarySnapshot } from './prompt-library.js?v=1.7.1';
-import { getPresetListView } from './preset-list-host.js?v=1.7.1';
-import { button, element, notify, select, setText } from './ui.js?v=1.7.1';
+import { isPresetReady, movePromptRows, withPromptOrder } from './preset-state.js?v=1.8.0';
+import { writeLibrarySnapshot } from './prompt-library.js?v=1.8.0';
+import { getPresetListView } from './preset-list-host.js?v=1.8.0';
+import { button, element, notify, select, setText } from './ui.js?v=1.8.0';
 
 const rowSelector = ':scope > li[data-pm-identifier]';
 const orderId = row => row.dataset.pmIdentifier;
@@ -21,9 +21,19 @@ function iconButton(name, label, action) {
 }
 
 function setIconLabel(control, name, label) {
-    control.firstElementChild.className = `fa-solid fa-${name}`;
-    control.setAttribute('aria-label', label);
-    control.title = label;
+    const icon = control.firstElementChild;
+    const className = `fa-solid fa-${name}`;
+    if (icon.className !== className) icon.className = className;
+    setAttribute(control, 'aria-label', label);
+    if (control.title !== label) control.title = label;
+}
+
+function setAttribute(node, name, value) {
+    if (node.getAttribute(name) !== value) node.setAttribute(name, value);
+}
+
+function setHidden(node, hidden) {
+    if (node.hidden !== hidden) node.hidden = hidden;
 }
 
 export function createPresetGroups(ctx, settings, getPM, openLibrary) {
@@ -194,24 +204,39 @@ export function createPresetGroups(ctx, settings, getPM, openLibrary) {
     function installGate(pm) {
         if (!pm?.getPromptCollection || hooked.has(pm)) return;
         hooked.add(pm);
+        let lastGate;
+        let activeGate;
+        function getGate() {
+            const data = read();
+            if (lastGate?.data !== data) {
+                const muted = new Set(data.groups.filter(group => !group.enabled).map(group => group.id));
+                lastGate = { data, muted };
+            }
+            return lastGate;
+        }
         const original = pm.getPromptCollection;
         pm.getPromptCollection = function (...args) {
             if (!settings.promptTools || foreign || !this.activeCharacter) return original.apply(this, args);
-            const data = read();
-            const muted = new Set(data.groups.filter(group => !group.enabled).map(group => group.id));
-            if (!muted.size) return original.apply(this, args);
-            const entries = this.getPromptOrderForCharacter(this.activeCharacter)
-                .filter(entry => entry.enabled && muted.has(data.members.get(entry.identifier)));
+            const gate = getGate();
+            const entries = gate.muted.size ? this.getPromptOrderForCharacter(this.activeCharacter)
+                .filter(entry => entry.enabled && gate.muted.has(gate.data.members.get(entry.identifier))) : [];
+            // Native collection may call isPromptDisabledForActiveCharacter for every row.
+            // Reuse the same read for this call only, including nested calls and exceptions.
+            const previous = activeGate;
+            activeGate = gate;
             for (const entry of entries) entry.enabled = false;
             try { return original.apply(this, args); }
-            finally { for (const entry of entries) entry.enabled = true; }
+            finally {
+                activeGate = previous;
+                for (const entry of entries) entry.enabled = true;
+            }
         };
         if (!pm.isPromptDisabledForActiveCharacter) return;
         const isDisabled = pm.isPromptDisabledForActiveCharacter;
         pm.isPromptDisabledForActiveCharacter = function (id) {
             if (settings.promptTools && !foreign) {
-                const data = read();
-                if (data.groups.some(group => !group.enabled && data.members.get(id) === group.id)) return true;
+                const { data, muted } = activeGate ?? getGate();
+                if (muted.has(data.members.get(id))) return true;
             }
             return isDisabled.call(this, id);
         };
@@ -222,16 +247,14 @@ export function createPresetGroups(ctx, settings, getPM, openLibrary) {
         if (view.list) render(view.list, view.foreign);
     }
 
-    function render(list, foreignLayout = false) {
+    function render(list, foreignLayout = false, filterOnly = false) {
         foreign = foreignLayout;
         const host = list.closest('#completion_prompt_manager');
         if (!host) return;
         const manager = getManager();
         const presetName = manager?.getSelectedPresetName();
-        const data = read(presetName);
         const pm = getPM();
         installGate(pm);
-        const rows = Array.from(list.querySelectorAll(rowSelector));
         let state = headers.get(list);
         if (!state) {
             state = { rows: new Map(), favoriteRows: new Map(), favorites: null, toolbar: null };
@@ -246,23 +269,28 @@ export function createPresetGroups(ctx, settings, getPM, openLibrary) {
             state.rows.clear();
             state.favorites?.remove();
             state.favorites = null;
+            state.favoriteRows.clear();
             const changed = list.classList.contains('wpt-group-view');
-            list.classList.remove('wpt-group-view');
-            list.classList.remove('wpt-group-filtered');
-            for (const row of rows) {
-                const previous = controls.get(row);
-                previous?.controls.remove();
-                previous?.editAction?.classList.remove('wpt-native-action-hidden');
-                controls.delete(row);
-                row.classList.remove('wpt-hidden', 'wpt-group-disabled');
-                row.style.removeProperty('order');
-                delete row.dataset.wptGroup;
-                row.classList.remove('wpt-group-entry', 'wpt-actions-open');
+            list.classList.toggle('wpt-group-view', false);
+            list.classList.toggle('wpt-group-filtered', false);
+            // A native-only list has no row attributes to reset on subsequent updates.
+            if (changed || list.querySelector('.wpt-row-extra, [data-wpt-group], .wpt-group-entry, .wpt-hidden')) {
+                for (const row of list.querySelectorAll(rowSelector)) {
+                    const previous = controls.get(row);
+                    previous?.controls.remove();
+                    previous?.editAction?.classList.remove('wpt-native-action-hidden');
+                    controls.delete(row);
+                    row.classList.remove('wpt-hidden', 'wpt-group-disabled', 'wpt-group-entry', 'wpt-actions-open');
+                    row.style.removeProperty('order');
+                    delete row.dataset.wptGroup;
+                }
             }
             if (foreign) host.querySelectorAll('.wpt-group-header, .wpt-favorite-group, .wpt-row-extra').forEach(node => node.remove());
             if (changed) document.dispatchEvent(new Event('wpt-preset-layout'));
             return;
         }
+        const data = read(presetName);
+        const rows = Array.from(list.querySelectorAll(rowSelector));
         if (lastPreset !== presetName) {
             closeActions();
             closeRangeMenu();
@@ -272,7 +300,9 @@ export function createPresetGroups(ctx, settings, getPM, openLibrary) {
             lastPreset = presetName;
         }
         let toolbar = state.toolbar;
-        for (const node of host.querySelectorAll('.wpt-prompt-toolbar')) if (node !== toolbar) node.remove();
+        if (!filterOnly) {
+            for (const node of host.querySelectorAll('.wpt-prompt-toolbar')) if (node !== toolbar) node.remove();
+        }
         if (!toolbar?.isConnected) {
             const search = element('input', { className: 'text_pole', type: 'search', placeholder: '搜索预设条目' });
             search.setAttribute('aria-label', '搜索预设条目');
@@ -280,7 +310,11 @@ export function createPresetGroups(ctx, settings, getPM, openLibrary) {
                 query = search.value;
                 searchFolds.clear();
                 cancelAnimationFrame(searchFrame);
-                searchFrame = requestAnimationFrame(refresh);
+                searchFrame = requestAnimationFrame(() => {
+                    // Typing changes visibility only. The host observer handles actual row replacements.
+                    if (list.isConnected && toolbar.isConnected && !foreign) render(list, false, true);
+                    else refresh();
+                });
             });
             const add = iconButton('folder-plus', '新建分组', () => manageGroups());
             const library = iconButton('database', '打开全局库', openLibrary);
@@ -293,7 +327,7 @@ export function createPresetGroups(ctx, settings, getPM, openLibrary) {
         if (search.value !== query) search.value = query;
         const term = normalized(query.trim());
         const byId = new Map(rows.map(row => [orderId(row), row]));
-        const favorites = new Set(data.favorites);
+        const favorites = !filterOnly && new Set(data.favorites);
         const searchPrompts = term && new Map((pm?.serviceSettings?.prompts ?? []).map(prompt => [prompt.identifier, prompt]));
         const searchMatches = term ? new Set() : null;
         const entries = new Map((pm?.activeCharacter ? pm.getPromptOrderForCharacter(pm.activeCharacter) : []).map(entry => [entry.identifier, entry]));
@@ -337,9 +371,9 @@ export function createPresetGroups(ctx, settings, getPM, openLibrary) {
             row.classList.toggle('wpt-hidden', !matches || Boolean(info?.collapsed));
             row.classList.toggle('wpt-group-disabled', info?.group.enabled === false);
             row.classList.toggle('wpt-group-entry', Boolean(info));
-            renderRowControls(row, id, favorites.has(id));
+            if (!filterOnly) renderRowControls(row, id, favorites.has(id));
         }
-        state.result.hidden = !term;
+        setHidden(state.result, !term);
         if (term) setText(state.result, searchMatches.size ? `${searchMatches.size} / ${rows.length}` : '无匹配');
         for (const [id, header] of state.rows) {
             if (!byGroup.has(id) || header.element.parentElement !== list) {
@@ -348,11 +382,13 @@ export function createPresetGroups(ctx, settings, getPM, openLibrary) {
             }
         }
         // Mobile redraws can restore serialized HTML, including our data attributes but no listeners.
-        for (const node of host.querySelectorAll('.wpt-group-header')) {
-            if (state.rows.get(node.dataset.wptGroupHeader)?.element !== node) node.remove();
+        if (!filterOnly) {
+            for (const node of host.querySelectorAll('.wpt-group-header')) {
+                if (state.rows.get(node.dataset.wptGroupHeader)?.element !== node) node.remove();
+            }
+            for (const node of host.querySelectorAll('.wpt-favorite-group')) if (node !== state.favorites) node.remove();
+            suppressCachedCards(host, list, data.groups);
         }
-        for (const node of host.querySelectorAll('.wpt-favorite-group')) if (node !== state.favorites) node.remove();
-        suppressCachedCards(host, list, data.groups);
         // TT 2.5 reconciles everything after the separator as native prompt rows.
         // Keep our controls before it. Flex order places them beside their members.
         const separator = list.querySelector(':scope > .completion_prompt_manager_list_separator');
@@ -363,17 +399,18 @@ export function createPresetGroups(ctx, settings, getPM, openLibrary) {
                 list.insertBefore(header.element, separator);
                 state.rows.set(group.id, header);
             }
-            header.element.style.order = String(anchor * 2 + 2);
+            const position = String(anchor * 2 + 2);
+            if (header.element.style.order !== position) header.element.style.order = position;
             header.element.classList.toggle('wpt-empty-group', !count);
-            header.element.hidden = Boolean(term && !match);
+            setHidden(header.element, Boolean(term && !match));
             header.element.classList.toggle('wpt-group-disabled', !group.enabled);
             setText(header.label, group.name);
             setText(header.count, `(${enabled}/${count})`);
             header.matchedRows = matchedRows;
             header.chevron.classList.toggle('wpt-open', !collapsed);
-            header.open.setAttribute('aria-expanded', String(!collapsed));
+            setAttribute(header.open, 'aria-expanded', String(!collapsed));
             setIconLabel(header.toggle, group.enabled ? 'toggle-on' : 'toggle-off', group.enabled ? '关闭整组' : '开启整组');
-            header.toggle.setAttribute('aria-pressed', String(group.enabled));
+            setAttribute(header.toggle, 'aria-pressed', String(group.enabled));
         }
         renderFavorites(list, state, data, byId, searchMatches, separator);
     }
@@ -383,8 +420,20 @@ export function createPresetGroups(ctx, settings, getPM, openLibrary) {
         // Match the complete group signature so an ordinary prompt with the same name survives.
         const names = new Set(groups.map(group => group.name.replace(/\s+/g, '')));
         if (!names.size) return;
-        const trashIcons = host.querySelectorAll('.fa-trash, .fa-trash-can, [data-icon="trash"], [data-icon="trash-can"]');
-        for (const icon of trashIcons) {
+        const selector = '.fa-trash, .fa-trash-can, [data-icon="trash"], [data-icon="trash-can"]';
+        // Skip the entire subtree of each known row instead of inspecting all its buttons and icons.
+        function* candidateIcons(container) {
+            for (let child = container.firstElementChild; child; child = child.nextElementSibling) {
+                if (child.hasAttribute('data-pm-identifier') || child.classList.contains('wpt-group-header')
+                    || child.classList.contains('wpt-favorite-group')) continue;
+                if (child.contains(list)) yield* candidateIcons(child);
+                else {
+                    if (child.matches(selector)) yield child;
+                    yield* child.querySelectorAll(selector);
+                }
+            }
+        }
+        for (const icon of candidateIcons(host)) {
             if (icon.closest('[data-pm-identifier], .wpt-group-header, .wpt-stale-group-header')) continue;
             for (let card = icon.parentElement; card && card !== host && card !== list; card = card.parentElement) {
                 if (card.contains(list) || card.querySelector('li[data-pm-identifier], .wpt-group-header')) break;
@@ -457,11 +506,13 @@ export function createPresetGroups(ctx, settings, getPM, openLibrary) {
     }
 
     function renderRowControls(row, id, isFavorite) {
-        const parent = row.querySelector('.prompt_manager_prompt_controls');
-        if (!parent) return;
-        const nativeEdit = parent.querySelector('.prompt-manager-edit-action');
         let state = controls.get(row);
-        if (!state || state.controls.parentElement !== parent || state.editAction !== nativeEdit) {
+        const parent = state && row.contains(state.controls)
+            ? state.controls.parentElement : row.querySelector('.prompt_manager_prompt_controls');
+        if (!parent) return;
+        const nativeEdit = state?.editAction && parent.contains(state.editAction)
+            ? state.editAction : parent.querySelector('.prompt-manager-edit-action');
+        if (!state || state.id !== id || state.controls.parentElement !== parent || state.editAction !== nativeEdit) {
             if (openActions && openActions === state) closeActions();
             row.classList.remove('wpt-actions-open');
             state?.controls.remove();
@@ -483,12 +534,12 @@ export function createPresetGroups(ctx, settings, getPM, openLibrary) {
             const extras = element('span', { className: 'wpt-row-extra' }, favorite, more);
             more.setAttribute('aria-expanded', 'false');
             parent.prepend(extras);
-            state = { controls: extras, more, favorite, editAction: nativeEdit, isFavorite: false };
+            state = { id, controls: extras, more, favorite, editAction: nativeEdit, isFavorite: false };
             controls.set(row, state);
         }
         nativeEdit?.classList.toggle('wpt-native-action-hidden', settings.promptEditInMenu);
         state.isFavorite = isFavorite;
-        state.favorite.hidden = !state.isFavorite || openActions === state;
+        setHidden(state.favorite, !state.isFavorite || openActions === state);
         if (openActions === state) syncMenu(state, id);
     }
 
@@ -510,10 +561,10 @@ export function createPresetGroups(ctx, settings, getPM, openLibrary) {
     function syncMenu(state, id) {
         const pm = getPM();
         const prompt = pm?.getPromptById(id);
-        state.trash.hidden = !prompt || !(pm.isPromptDeletionAllowed?.(prompt) ?? (!prompt.system_prompt && !prompt.marker));
+        setHidden(state.trash, !prompt || !(pm.isPromptDeletionAllowed?.(prompt) ?? (!prompt.system_prompt && !prompt.marker)));
         state.star.classList.toggle('wpt-starred', state.isFavorite);
         setIconLabel(state.star, 'star', state.isFavorite ? '取消收藏' : '收藏');
-        if (state.editProxy) state.editProxy.hidden = !settings.promptEditInMenu;
+        if (state.editProxy) setHidden(state.editProxy, !settings.promptEditInMenu);
     }
 
     function setActionsOpen(state, show) {
@@ -720,8 +771,8 @@ export function createPresetGroups(ctx, settings, getPM, openLibrary) {
     }
 
     function renderFavorites(list, state, data, byId, searchMatches, separator) {
-        const matches = data.favorites.filter(id => byId.has(id) && (!searchMatches || searchMatches.has(id)));
-        if (!matches.length) {
+        const matches = new Set(data.favorites.filter(id => byId.has(id) && (!searchMatches || searchMatches.has(id))));
+        if (!matches.size) {
             state.favorites?.remove();
             return;
         }
@@ -732,16 +783,16 @@ export function createPresetGroups(ctx, settings, getPM, openLibrary) {
         }
         if (state.favorites.parentElement !== list) list.insertBefore(state.favorites, separator);
         const toggle = state.favorites.firstElementChild;
-        setText(toggle, `${data.favoritesCollapsed ? '▸' : '▾'} ★ 收藏 · ${matches.length}`);
-        toggle.setAttribute('aria-expanded', String(!data.favoritesCollapsed));
+        setText(toggle, `${data.favoritesCollapsed ? '▸' : '▾'} ★ 收藏 · ${matches.size}`);
+        setAttribute(toggle, 'aria-expanded', String(!data.favoritesCollapsed));
         const body = state.favorites.lastElementChild;
         if (data.favoritesCollapsed) {
-            body.replaceChildren();
+            if (body.firstChild) body.replaceChildren();
             state.favoriteRows.clear();
             return;
         }
         for (const [id, mirror] of state.favoriteRows) {
-            if (!matches.includes(id)) {
+            if (!matches.has(id)) {
                 mirror.line.remove();
                 state.favoriteRows.delete(id);
             }
@@ -763,8 +814,8 @@ export function createPresetGroups(ctx, settings, getPM, openLibrary) {
                 body.append(line);
             }
             setText(mirror.label, source.querySelector('[data-pm-name]')?.textContent.trim() || id);
-            mirror.toggle.hidden = !source.querySelector('.prompt-manager-toggle-action');
-            mirror.edit.hidden = !source.querySelector('.prompt-manager-edit-action');
+            setHidden(mirror.toggle, !source.querySelector('.prompt-manager-toggle-action'));
+            setHidden(mirror.edit, !source.querySelector('.prompt-manager-edit-action'));
         }
     }
 

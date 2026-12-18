@@ -1,5 +1,5 @@
 import { PT } from '../core/api-compat.js';
-import { getJQuery, escapeHtml } from '../core/utils.js';
+import { getJQuery, escapeHtml, getSillyTavernContext } from '../core/utils.js';
 import { notify } from '../core/notify.js';
 import {
   getEntryStatesSaveWorldBindings,
@@ -15,7 +15,20 @@ import {
 // 本地缓存一份条目状态偏好，避免直接依赖未声明的全局变量
 let entryStatesSaveWorldBindings = getEntryStatesSaveWorldBindings();
 
+let stopWatchingPreset;
+
+function watchPresetWhileExpanded() {
+  const { eventSource, eventTypes } = getSillyTavernContext();
+  const event = eventTypes?.OAI_PRESET_CHANGED_AFTER ?? 'oai_preset_changed_after';
+  eventSource.on(event, updateNativeEntryStatesPanel);
+  stopWatchingPreset = () => {
+    eventSource.removeListener(event, updateNativeEntryStatesPanel);
+    stopWatchingPreset = null;
+  };
+}
+
 function removeNativeEntryStatesPanel() {
+  stopWatchingPreset?.();
   const $ = getJQuery();
   $('#st-native-entry-states-panel').remove();
 }
@@ -52,7 +65,7 @@ function ensureNativeEntryStatesPanelInjected() {
   const html = `
     <div id="st-native-entry-states-panel">
       <div class="header" style="display: flex; align-items: center; gap: 4px;">
-        <button id="st-entry-states-toggle" class="menu_button" title="展开/折叠">▶</button>
+        <button id="st-entry-states-toggle" aria-expanded="false" class="menu_button" title="展开/折叠">▶</button>
         <span class="title">条目状态</span>
         <div style="flex:1;"></div>
         <button id="save-current-entry-states" class="menu_button" style="font-size: 11px; padding: 2px 6px; display: inline-block; white-space: nowrap;" title="保存当前条目状态">保存</button>
@@ -60,15 +73,13 @@ function ensureNativeEntryStatesPanelInjected() {
           entryStatesSaveWorldBindings ? '世界书:启用' : '世界书:暂停'
         }</button>
       </div>
-      <div class="content" style="display:none; max-height:50vh; overflow:auto; padding:10px;">
-        <div id="st-entry-states-status" style="opacity: .9;">加载中...</div>
-      </div>
+      <div class="content" style="display:none; max-height:50vh; overflow:auto; padding:10px;"></div>
     </div>`;
 
+  stopWatchingPreset?.();
   container.append(html);
   bindNativeEntryStatesMainPanelEvents();
-  const current = PT.API.getLoadedPresetName?.();
-  if (current) updateNativeEntryStatesPanel(current);
+  bindNativeEntryStatesPanelEvents();
   return true;
 }
 
@@ -183,7 +194,7 @@ function renderNativeEntryStatesContent(presetName) {
 }
 
 // 绑定条目状态管理面板事件
-function bindNativeEntryStatesPanelEvents(presetName) {
+function bindNativeEntryStatesPanelEvents() {
   const $ = getJQuery();
   const panel = $('#st-native-entry-states-panel');
   if (!panel.length) return;
@@ -211,8 +222,7 @@ function bindNativeEntryStatesPanelEvents(presetName) {
 
     try {
       await applyEntryStates(currentPreset, versionId);
-      updateNativeEntryStatesPanel(currentPreset);
-      renderNativeEntryStatesContent(currentPreset);
+      updateNativeEntryStatesPanel();
       notify.success('状态已应用');
     } catch (error) {
       console.error('应用状态失败:', error);
@@ -232,7 +242,7 @@ function bindNativeEntryStatesPanelEvents(presetName) {
 
     try {
       await renameEntryStatesVersion(currentPreset, versionId, newName);
-      renderNativeEntryStatesContent(currentPreset);
+      updateNativeEntryStatesPanel();
       notify.success('重命名成功');
     } catch (error) {
       console.error('重命名失败:', error);
@@ -251,8 +261,7 @@ function bindNativeEntryStatesPanelEvents(presetName) {
 
     try {
       await deleteEntryStatesVersion(currentPreset, versionId);
-      renderNativeEntryStatesContent(currentPreset);
-      updateNativeEntryStatesPanel(currentPreset);
+      updateNativeEntryStatesPanel();
       notify.success('删除成功');
     } catch (error) {
       console.error('删除失败:', error);
@@ -271,24 +280,15 @@ function bindNativeEntryStatesMainPanelEvents() {
   $('#st-entry-states-toggle')
     .off('click')
     .on('click', function () {
-      const $content = panel.find('.content');
-      const wasOpen = $content.is(':visible');
-      $content.slideToggle(150);
-      $(this).text(wasOpen ? '▶' : '▼');
-      if (!wasOpen) {
-        try {
-          const presetName = PT.API.getLoadedPresetName?.();
-          if (presetName) {
-            renderNativeEntryStatesContent(presetName);
-            bindNativeEntryStatesPanelEvents(presetName);
-          } else {
-            panel.find('#st-entry-states-status').text('未检测到当前预设');
-          }
-        } catch (e) {
-          console.error('[EntryStatesPanel] 展开面板失败:', e);
-          notify.error('打开状态管理界面失败: ' + e.message);
-        }
+      const opening = this.getAttribute('aria-expanded') !== 'true';
+      $(this).attr('aria-expanded', String(opening)).text(opening ? '▼' : '▶');
+      if (opening) {
+        watchPresetWhileExpanded();
+        updateNativeEntryStatesPanel();
+      } else {
+        stopWatchingPreset?.();
       }
+      panel.find('.content').stop(true, true).slideToggle(150);
     });
 
   // 保存当前状态按钮
@@ -306,8 +306,7 @@ function bindNativeEntryStatesMainPanelEvents() {
         if (!versionName) return;
 
         await saveCurrentEntryStatesAsVersion(currentPreset, versionName);
-        updateNativeEntryStatesPanel(currentPreset);
-        renderNativeEntryStatesContent(currentPreset);
+        updateNativeEntryStatesPanel();
         notify.success('状态已保存');
       } catch (e) {
         console.error('保存状态失败:', e);
@@ -326,17 +325,18 @@ function bindNativeEntryStatesMainPanelEvents() {
     });
 }
 
-// 更新条目状态管理面板状态显示
-function updateNativeEntryStatesPanel(presetName) {
+// 折叠时不读取预设。重新展开或切换完成后，始终按当前选中的预设刷新。
+function updateNativeEntryStatesPanel() {
+  if (!stopWatchingPreset) return;
+  const $ = getJQuery();
+  const content = $('#st-native-entry-states-panel .content');
+  if (!content.length) return;
   try {
-    const $ = getJQuery();
-    const panel = $('#st-native-entry-states-panel');
-
-    if (!panel.length) return;
-    const statesConfig = getPresetEntryStates(presetName);
-    const count = Array.isArray(statesConfig.versions) ? statesConfig.versions.length : 0;
-    panel.find('#st-entry-states-status').text(`预设: ${presetName}（已保存 ${count} 个状态版本）`);
+    const presetName = PT.API.getLoadedPresetName();
+    if (presetName) renderNativeEntryStatesContent(presetName);
+    else content.text('未检测到当前预设');
   } catch (e) {
+    content.text('读取当前预设失败');
     console.warn('更新条目状态管理面板失败:', e);
   }
 }

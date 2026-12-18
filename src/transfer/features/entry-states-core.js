@@ -2,14 +2,13 @@
 
 import { PT } from '../core/api-compat.js';
 import { isPresetReady, promptSnapshot } from '../../../modules/preset-state.js';
-import { getCurrentApiInfo } from '../core/utils.js';
+import { getCurrentApiInfo, getSillyTavernContext } from '../core/utils.js';
 import { getPresetDataFromManager, getOrderedPromptEntries } from '../preset/preset-manager.js';
-import { syncStitchPatchSnapshot } from './preset-stitch-state.js';
 import { ensurePresetManagerSavePresetWrapped } from './preset-stitch-automation.js';
 
 // 条目状态管理开关
 let entryStatesSaveWorldBindings =
-  localStorage.getItem('preset-transfer-entry-states-save-world-bindings') !== 'false';
+  globalThis.localStorage?.getItem('preset-transfer-entry-states-save-world-bindings') !== 'false';
 let entryStatesGroupByPrefix = true;
 
 export function getEntryStatesSaveWorldBindings() {
@@ -28,160 +27,77 @@ export function setEntryStatesGroupByPrefix(enabled) {
   entryStatesGroupByPrefix = !!enabled;
 }
 
-// 保护扩展数据的Hook
-let originalSavePreset = null;
-let hookInstalled = false;
-let hookInstallRetryTimer = null;
+// 条目状态面板只管理聊天补全预设。快照包装常驻，开关只增减最外层的字段保护。
+const protectedFields = ['entryStates', 'entryGrouping'];
+let activeSaveHook;
 
 export function hookPresetSaveToProtectExtensions() {
-  try {
-    if (hookInstalled) {
-      console.log('[EntryStates] Hook已安装，跳过');
-      return;
-    }
+  const manager = getSillyTavernContext().getPresetManager?.('openai');
+  if (!manager) return false;
+  if (activeSaveHook?.manager === manager) return true;
+  unhookPresetSaveToProtectExtensions();
+  if (!ensurePresetManagerSavePresetWrapped(manager)) return false;
+  const save = manager.savePreset;
 
-    const apiInfo = getCurrentApiInfo();
-    if (!apiInfo || !apiInfo.presetManager) {
-      if (!hookInstallRetryTimer) {
-        hookInstallRetryTimer = setTimeout(() => {
-          hookInstallRetryTimer = null;
-          hookPresetSaveToProtectExtensions();
-        }, 1000);
-        console.log('[EntryStates] API信息未就绪，等待后重试Hook');
+  async function protectedSavePreset(name, input, options = {}) {
+    // 其他扩展可能继续调用卸载前保存的函数引用。
+    if (activeSaveHook?.wrapped !== protectedSavePreset) return save.call(manager, name, input, options);
+
+    let settings = input;
+    try {
+      const existing = manager.getCompletionPresetByName?.(name);
+      if (!settings) {
+        if (name === manager.getSelectedPresetName?.()) {
+          const { getChatCompletionPreset } = await import('/scripts/openai.js');
+          settings = promptSnapshot(manager, name, getChatCompletionPreset);
+        } else if (existing) {
+          settings = existing;
+        } else {
+          throw new Error('未找到要保存的预设，请等预设加载完成后重试。');
+        }
       }
-      return;
+
+      const extensions = { ...settings.extensions };
+      for (const field of protectedFields) {
+        if (!Object.hasOwn(extensions, field) && existing?.extensions?.[field] != null) {
+          extensions[field] = existing.extensions[field];
+        }
+      }
+      settings = { ...settings, extensions };
+    } catch (error) {
+      if (!input) throw error;
+      console.error('[EntryStates] 读取预设扩展数据失败，使用原始数据:', error);
+      return save.call(manager, name, input, options);
     }
 
-    originalSavePreset = apiInfo.presetManager.savePreset.bind(apiInfo.presetManager);
-
-    apiInfo.presetManager.savePreset = async function protectedSavePreset(name, settings, options = {}) {
-      const input = settings;
-      let existingExtensions;
-      let hasEntryStatesInSettings;
-      let hasEntryGroupingInSettings;
-      try {
-        const existingPreset = this.getCompletionPresetByName?.(name) ?? PT.API.getPreset(name);
-        existingExtensions = existingPreset?.extensions || {};
-
-        if (!settings) {
-          const active = name === this.getSelectedPresetName?.();
-          if (this.apiId === 'openai' && !active && !existingPreset) {
-            throw new Error('未找到要保存的预设，请等预设加载完成后重试。');
-          } else if (this.apiId === 'openai' && active) {
-            const { getChatCompletionPreset } = await import('/scripts/openai.js');
-            settings = promptSnapshot(this, name, getChatCompletionPreset);
-          } else {
-            settings = !active && existingPreset ? existingPreset : this.getPresetSettings(name);
+    const result = await save.call(manager, name, settings, options);
+    try {
+      const stored = manager.getCompletionPresetByName?.(name);
+      if (stored) {
+        for (const field of protectedFields) {
+          if (Object.hasOwn(settings.extensions, field)) {
+            stored.extensions ??= {};
+            stored.extensions[field] = settings.extensions[field];
           }
         }
-
-        settings = { ...settings, extensions: { ...settings.extensions } };
-        hasEntryStatesInSettings = Object.prototype.hasOwnProperty.call(settings.extensions, 'entryStates');
-        hasEntryGroupingInSettings = Object.prototype.hasOwnProperty.call(settings.extensions, 'entryGrouping');
-
-        if (!hasEntryStatesInSettings && existingExtensions.entryStates) {
-          settings.extensions.entryStates = existingExtensions.entryStates;
-        }
-        if (!hasEntryGroupingInSettings && existingExtensions.entryGrouping) {
-          settings.extensions.entryGrouping = existingExtensions.entryGrouping;
-        }
-        const hasRegexBindingsInSettings = Object.prototype.hasOwnProperty.call(settings.extensions, 'regexBindings');
-        if (!hasRegexBindingsInSettings && existingExtensions.regexBindings) {
-          settings.extensions.regexBindings = existingExtensions.regexBindings;
-        }
-      } catch (error) {
-        if (!input && this.apiId === 'openai') throw error;
-        console.error('[EntryStates] 读取预设扩展数据失败，使用原始数据:', error);
-        return originalSavePreset.call(this, name, input, options);
       }
-
-      const result = await originalSavePreset.call(this, name, settings, options);
-      try {
-        try {
-          await syncStitchPatchSnapshot(name, settings);
-        } catch {
-          /* ignore */
-        }
-
-        try {
-          const presetObj = this.getCompletionPresetByName?.(name);
-          if (presetObj) {
-            if (!presetObj.extensions) presetObj.extensions = {};
-            if (hasEntryStatesInSettings) {
-              presetObj.extensions.entryStates = settings.extensions.entryStates;
-            } else if (existingExtensions.entryStates) {
-              presetObj.extensions.entryStates = existingExtensions.entryStates;
-            }
-            if (hasEntryGroupingInSettings) {
-              presetObj.extensions.entryGrouping = settings.extensions.entryGrouping;
-            } else if (existingExtensions.entryGrouping) {
-              presetObj.extensions.entryGrouping = existingExtensions.entryGrouping;
-            }
-            if (Object.prototype.hasOwnProperty.call(settings.extensions, 'regexBindings')) {
-              presetObj.extensions.regexBindings = settings.extensions.regexBindings;
-            } else if (existingExtensions.regexBindings) {
-              presetObj.extensions.regexBindings = existingExtensions.regexBindings;
-            } else {
-              delete presetObj.extensions.regexBindings;
-            }
-          }
-        } catch (_) {}
-
-        return result;
-      } catch (error) {
-        console.error('[EntryStates] 预设已保存，扩展缓存同步失败:', error);
-        return result;
-      }
-    };
-
-    hookInstalled = true;
-    if (hookInstallRetryTimer) {
-      clearTimeout(hookInstallRetryTimer);
-      hookInstallRetryTimer = null;
+    } catch (error) {
+      console.error('[EntryStates] 预设已保存，扩展缓存同步失败:', error);
     }
-    console.log('[EntryStates] 预设保存Hook已安装');
-  } catch (error) {
-    console.error('[EntryStates] 安装预设保存Hook失败:', error);
-    if (!hookInstallRetryTimer) {
-      hookInstallRetryTimer = setTimeout(() => {
-        hookInstallRetryTimer = null;
-        hookPresetSaveToProtectExtensions();
-      }, 1500);
-      console.log('[EntryStates] 将稍后重试安装Hook');
-    }
+    return result;
   }
+
+  manager.savePreset = protectedSavePreset;
+  activeSaveHook = { manager, save, wrapped: protectedSavePreset };
+  return true;
 }
 
 export function unhookPresetSaveToProtectExtensions() {
-  try {
-    if (!hookInstalled) return;
-
-    if (hookInstallRetryTimer) {
-      clearTimeout(hookInstallRetryTimer);
-      hookInstallRetryTimer = null;
-    }
-
-    if (!originalSavePreset) {
-      hookInstalled = false;
-      return;
-    }
-
-    const apiInfo = getCurrentApiInfo?.();
-    const pm = apiInfo?.presetManager;
-    if (pm && typeof pm.savePreset === 'function') {
-      try {
-        pm.savePreset = originalSavePreset;
-        ensurePresetManagerSavePresetWrapped(pm);
-      } catch {
-        /* ignore */
-      }
-    }
-
-    originalSavePreset = null;
-    hookInstalled = false;
-  } catch {
-    /* ignore */
-  }
+  if (!activeSaveHook) return;
+  const { manager, save, wrapped } = activeSaveHook;
+  activeSaveHook = null;
+  // 不覆盖后来安装的其他扩展。
+  if (manager.savePreset === wrapped) manager.savePreset = save;
 }
 
 export function sanitizeWorldBindings(list) {

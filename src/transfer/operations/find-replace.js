@@ -1,4 +1,4 @@
-import { ensureViewportCssVars, getJQuery } from '../core/utils.js';
+import { ensureViewportCssVars, escapeRegExp, getJQuery } from '../core/utils.js';
 import { CommonStyles } from '../styles/common-styles.js';
 import { notify } from '../core/notify.js';
 function showFindReplaceDialog() {
@@ -93,21 +93,11 @@ function applyFindReplaceToCurrentEntry(findText, replaceText, caseSensitive) {
   let content = contentTextarea.val();
   let replacedCount = 0;
 
-  if (caseSensitive) {
-    // 区分大小写的替换
-    const regex = new RegExp(escapeRegExp(findText), 'g');
-    content = content.replace(regex, match => {
-      replacedCount++;
-      return replaceText;
-    });
-  } else {
-    // 不区分大小写的替换
-    const regex = new RegExp(escapeRegExp(findText), 'gi');
-    content = content.replace(regex, match => {
-      replacedCount++;
-      return replaceText;
-    });
-  }
+  const pattern = new RegExp(escapeRegExp(findText), caseSensitive ? 'g' : 'gi');
+  content = content.replace(pattern, () => {
+    replacedCount++;
+    return replaceText;
+  });
 
   // 更新文本区域的内容
   contentTextarea.val(content);
@@ -119,12 +109,6 @@ function applyFindReplaceToCurrentEntry(findText, replaceText, caseSensitive) {
     notify.info('未找到要替换的文本');
   }
 }
-
-// 转义正则表达式特殊字符
-function escapeRegExp(string) {
-  return string.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-}
-
 
 export {
   showFindReplaceDialog,
